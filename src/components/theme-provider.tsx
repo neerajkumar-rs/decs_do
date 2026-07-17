@@ -1,0 +1,130 @@
+"use client";
+
+import React, { useState, useEffect } from "react";
+import { ThemeContext, ThemeType, themes, ThemeConfig } from "@/lib/theme-context";
+
+interface ThemeProviderProps {
+  children: React.ReactNode;
+}
+
+// Utility to calculate relative luminance and return black or white text
+function getContrastColor(hexColor: string): string {
+  const hex = hexColor.replace("#", "");
+  if (hex.length !== 6) return "#ffffff"; // fallback
+  const r = parseInt(hex.substring(0, 2), 16);
+  const g = parseInt(hex.substring(2, 4), 16);
+  const b = parseInt(hex.substring(4, 6), 16);
+  // YIQ formula
+  const yiq = (r * 299 + g * 587 + b * 114) / 1000;
+  return yiq >= 135 ? "#000000" : "#ffffff";
+}
+
+// Helper to convert hex to rgb components for Tailwind opacity modifiers
+function hexToRgb(hexColor: string): string {
+  const hex = hexColor.replace("#", "");
+  if (hex.length !== 6) return "255, 255, 255";
+  const r = parseInt(hex.substring(0, 2), 16);
+  const g = parseInt(hex.substring(2, 4), 16);
+  const b = parseInt(hex.substring(4, 6), 16);
+  return `${r}, ${g}, ${b}`;
+}
+
+export function ThemeProvider({ children }: ThemeProviderProps) {
+  const [theme, setThemeState] = useState<ThemeType>("teal");
+  const [accent, setAccentState] = useState<string>("#78CDD7");
+  const [isMounted, setIsMounted] = useState(false);
+
+  // Load from localStorage on mount
+  useEffect(() => {
+    const savedTheme = localStorage.getItem("decdo-theme") as ThemeType;
+    const savedAccent = localStorage.getItem("decdo-accent");
+    
+    if (savedTheme && themes[savedTheme]) {
+      setThemeState(savedTheme);
+      if (savedAccent) {
+        setAccentState(savedAccent);
+      } else {
+        setAccentState(themes[savedTheme].defaultAccent);
+      }
+    }
+    setIsMounted(true);
+  }, []);
+
+  const setTheme = (newTheme: ThemeType) => {
+    if (themes[newTheme]) {
+      setThemeState(newTheme);
+      localStorage.setItem("decdo-theme", newTheme);
+      // Auto-update accent to the default accent of the new theme
+      const newAccent = themes[newTheme].defaultAccent;
+      setAccentState(newAccent);
+      localStorage.setItem("decdo-accent", newAccent);
+    }
+  };
+
+  const setAccent = (newAccent: string) => {
+    setAccentState(newAccent);
+    localStorage.setItem("decdo-accent", newAccent);
+  };
+
+  const themeConfig = themes[theme];
+
+  // Apply CSS variables to root element
+  useEffect(() => {
+    if (!isMounted) return;
+
+    const root = document.documentElement;
+    const config = themes[theme];
+
+    // Remove old theme classes and add new one
+    Object.keys(themes).forEach((t) => {
+      root.classList.remove(`theme-${t}`);
+    });
+    root.classList.add(`theme-${theme}`);
+    root.classList.add("dark"); // Force dark variant rules since all custom themes are dark
+
+    // Apply color variables
+    root.style.setProperty("--background", config.background);
+    root.style.setProperty("--card", config.card);
+    root.style.setProperty("--sidebar", config.sidebar);
+    root.style.setProperty("--border", config.border);
+    root.style.setProperty("--primary", accent);
+    root.style.setProperty("--primary-rgb", hexToRgb(accent));
+    
+    const contrast = getContrastColor(accent);
+    root.style.setProperty("--primary-foreground", contrast);
+    root.style.setProperty("--ring", `rgba(${hexToRgb(accent)}, 0.4)`);
+
+    // Parse gradients for background CSS
+    const gradient = config.backgroundCSS;
+    root.style.setProperty("--bg-gradient", gradient);
+  }, [theme, accent, isMounted]);
+
+  useEffect(() => {
+    const handleSetThemeEvent = (e: Event) => {
+      const targetTheme = (e as CustomEvent).detail as ThemeType;
+      if (themes[targetTheme]) {
+        setTheme(targetTheme);
+      }
+    };
+    const handleSetAccentEvent = (e: Event) => {
+      const targetAccent = (e as CustomEvent).detail as string;
+      if (targetAccent) {
+        setAccent(targetAccent);
+      }
+    };
+    window.addEventListener("decdo-set-theme", handleSetThemeEvent);
+    window.addEventListener("decdo-set-accent", handleSetAccentEvent);
+    return () => {
+      window.removeEventListener("decdo-set-theme", handleSetThemeEvent);
+      window.removeEventListener("decdo-set-accent", handleSetAccentEvent);
+    };
+  }, []);
+
+  return (
+    <ThemeContext.Provider value={{ theme, accent, themeConfig, setTheme, setAccent }}>
+      <div className="theme-transition h-full w-full">
+        {children}
+      </div>
+    </ThemeContext.Provider>
+  );
+}

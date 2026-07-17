@@ -1,0 +1,417 @@
+"use client";
+
+import React, { useState, useEffect } from "react";
+import { motion, AnimatePresence } from "framer-motion";
+import { Check, PanelLeftClose, PanelLeftOpen, ShieldCheck, Flame, Calendar, Music, LogOut, LogIn, BarChart2 } from "lucide-react";
+import { useTheme, ThemeType, themes } from "@/lib/theme-context";
+
+interface SettingsDrawerProps {
+  isOpen: boolean;
+  onToggle: () => void;
+}
+
+export function SettingsDrawer({ isOpen, onToggle }: SettingsDrawerProps) {
+  const { theme, accent, setTheme, setAccent } = useTheme();
+
+  // Auth mock state
+  const [isLoggedIn, setIsLoggedIn] = useState(true);
+
+  // Gemini API Key configs
+  const [geminiKey, setGeminiKey] = useState("");
+  const [showGeminiKey, setShowGeminiKey] = useState(false);
+
+  useEffect(() => {
+    setGeminiKey(localStorage.getItem("decdo-gemini-key") || "");
+  }, []);
+
+  const handleGeminiKeyChange = (val: string) => {
+    setGeminiKey(val);
+    localStorage.setItem("decdo-gemini-key", val);
+  };
+
+  const [stats, setStats] = useState({
+    streak: 5,
+    focusTimeToday: 150,
+    completedTasks: 8,
+    totalTasks: 10,
+    weeklyStats: [
+      { day: "M", mins: 50 },
+      { day: "T", mins: 80 },
+      { day: "W", mins: 120 },
+      { day: "T", mins: 90 },
+      { day: "F", mins: 150 },
+      { day: "S", mins: 60 },
+      { day: "S", mins: 30 },
+    ]
+  });
+
+  const loadStats = () => {
+    const tasksStr = localStorage.getItem("decdo-tasks");
+    let completed = 8;
+    let total = 10;
+    if (tasksStr) {
+      try {
+        const tasks = JSON.parse(tasksStr);
+        total = tasks.length;
+        completed = tasks.filter((t: any) => t.completed).length;
+      } catch (e) {
+        console.error(e);
+      }
+    }
+
+    const statsStr = localStorage.getItem("decdo-focus-stats");
+    let focusStats = { streak: 5, lastActiveDate: "", dailyMinutes: {} as Record<string, number> };
+    
+    if (!statsStr) {
+      const todayStr = new Date().toLocaleDateString("en-CA");
+      const yesterday = new Date(); yesterday.setDate(yesterday.getDate() - 1);
+      const yesterdayStr = yesterday.toLocaleDateString("en-CA");
+      
+      const d2 = new Date(); d2.setDate(d2.getDate() - 2);
+      const d3 = new Date(); d3.setDate(d3.getDate() - 3);
+      const d4 = new Date(); d4.setDate(d4.getDate() - 4);
+      const d5 = new Date(); d5.setDate(d5.getDate() - 5);
+      const d6 = new Date(); d6.setDate(d6.getDate() - 6);
+
+      focusStats = {
+        streak: 5,
+        lastActiveDate: yesterdayStr,
+        dailyMinutes: {
+          [d6.toLocaleDateString("en-CA")]: 50,
+          [d5.toLocaleDateString("en-CA")]: 80,
+          [d4.toLocaleDateString("en-CA")]: 120,
+          [d3.toLocaleDateString("en-CA")]: 90,
+          [d2.toLocaleDateString("en-CA")]: 150,
+          [yesterdayStr]: 60,
+          [todayStr]: 0,
+        }
+      };
+      localStorage.setItem("decdo-focus-stats", JSON.stringify(focusStats));
+    } else {
+      try {
+        focusStats = JSON.parse(statsStr);
+      } catch (e) {
+        console.error(e);
+      }
+    }
+
+    const todayStr = new Date().toLocaleDateString("en-CA");
+    const focusTimeToday = focusStats.dailyMinutes[todayStr] || 0;
+
+    const daysOfWeek = ["S", "M", "T", "W", "T", "F", "S"];
+    const weeklyTrend = [];
+    for (let i = 6; i >= 0; i--) {
+      const d = new Date();
+      d.setDate(d.getDate() - i);
+      const dateStr = d.toLocaleDateString("en-CA");
+      const dayName = daysOfWeek[d.getDay()];
+      const mins = focusStats.dailyMinutes[dateStr] || 0;
+      weeklyTrend.push({ day: dayName, mins });
+    }
+
+    setStats({
+      streak: focusStats.streak,
+      focusTimeToday,
+      completedTasks: completed,
+      totalTasks: total,
+      weeklyStats: weeklyTrend
+    });
+  };
+
+  useEffect(() => {
+    loadStats();
+    window.addEventListener("decdo-stats-updated", loadStats);
+    window.addEventListener("storage", loadStats);
+    return () => {
+      window.removeEventListener("decdo-stats-updated", loadStats);
+      window.removeEventListener("storage", loadStats);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (isOpen) {
+      loadStats();
+    }
+  }, [isOpen]);
+
+  return (
+    <motion.div
+      initial={{ width: 48 }}
+      animate={{ width: isOpen ? 380 : 48 }}
+      transition={{ type: "spring", stiffness: 300, damping: 30 }}
+      className="h-screen bg-sidebar border-r border-white/10 flex flex-col justify-between flex-shrink-0 text-white theme-transition select-none z-40 relative shadow-2xl overflow-hidden"
+    >
+      <AnimatePresence mode="wait">
+        {isOpen ? (
+          /* 1. Open State Layout (Width 380px) */
+          <motion.div
+            key="open-sidebar"
+            initial={{ opacity: 0, x: -12 }}
+            animate={{ opacity: 1, x: 0 }}
+            exit={{ opacity: 0, x: -12 }}
+            transition={{ duration: 0.2, ease: "easeInOut" }}
+            className="w-[380px] p-6 flex flex-col justify-between h-full overflow-hidden"
+          >
+            {/* Header (Stay fixed at top) */}
+            <div className="flex items-center justify-between flex-shrink-0 pb-4 border-b border-white/5">
+              <div>
+                <h2 className="text-xl font-extrabold tracking-tight text-white uppercase">Control Center</h2>
+                <p className="text-[10px] text-white/40 uppercase font-bold tracking-wider mt-0.5">Workspace Management</p>
+              </div>
+              
+              <button
+                onClick={onToggle}
+                className="h-9 w-9 rounded-lg hover:bg-white/5 border border-white/5 hover:border-white/15 flex items-center justify-center cursor-pointer transition-colors text-white/60 hover:text-white"
+                title="Collapse Sidebar"
+              >
+                <PanelLeftClose size={18} />
+              </button>
+            </div>
+
+            {/* Scrollable Center Content Area */}
+            <div className="flex-1 overflow-y-auto scrollbar-none pr-1 py-4 flex flex-col gap-6">
+              
+              {/* SECTION 1: DASHBOARD, STREAK, AND GRAPH */}
+              <div className="flex flex-col gap-3.5 bg-black/20 border border-white/5 p-4 rounded-2xl">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <div className="h-8 w-8 rounded-lg bg-orange-500/10 border border-orange-500/20 flex items-center justify-center">
+                      <Flame size={16} className="text-orange-500 fill-orange-500 animate-pulse" />
+                    </div>
+                    <div>
+                      <span className="text-xs font-bold text-white block">{stats.streak} Day Streak</span>
+                      <span className="text-[9px] text-white/40 uppercase font-bold tracking-wider">Focus Streak</span>
+                    </div>
+                  </div>
+                  <span className="text-[10px] uppercase font-bold text-primary bg-primary/10 border border-primary/20 px-2 py-0.5 rounded-full theme-transition">
+                    Active
+                  </span>
+                </div>
+
+                {/* Micro Stats Grid */}
+                <div className="grid grid-cols-2 gap-2 mt-1">
+                  <div className="bg-white/5 border border-white/5 p-2 rounded-xl text-center">
+                    <span className="text-[9px] text-white/40 uppercase font-bold block">Focus Time Today</span>
+                    <span className="text-sm font-extrabold text-white">{stats.focusTimeToday} mins</span>
+                  </div>
+                  <div className="bg-white/5 border border-white/5 p-2 rounded-xl text-center">
+                    <span className="text-[9px] text-white/40 uppercase font-bold block">Tasks Done</span>
+                    <span className="text-sm font-extrabold text-white">{stats.completedTasks} / {stats.totalTasks}</span>
+                  </div>
+                </div>
+
+                {/* SVG Weekly Sparkline Graph */}
+                <div className="mt-2">
+                  <div className="flex items-center gap-1.5 mb-2">
+                    <BarChart2 size={12} className="text-white/40" />
+                    <span className="text-[9px] text-white/40 uppercase font-bold tracking-wider">Weekly Focus Trend</span>
+                  </div>
+                  <div className="flex items-end justify-between h-20 px-2 bg-black/15 rounded-xl border border-white/5 pt-4 pb-2">
+                    {stats.weeklyStats.map((item, idx) => {
+                      // Max value is at least 150 mins to avoid division by zero or overly short bars
+                      const maxVal = Math.max(...stats.weeklyStats.map(s => s.mins), 150);
+                      const heightPercent = (item.mins / maxVal) * 100;
+                      return (
+                        <div key={idx} className="flex flex-col items-center gap-1.5 flex-1 group">
+                          {/* Hover Tooltip showing minutes */}
+                          <div className="relative w-full flex justify-center">
+                            <span className="absolute bottom-full mb-1 scale-0 group-hover:scale-100 bg-card border border-white/10 px-1 py-0.5 rounded text-[8px] font-bold transition-all text-white z-20">
+                              {item.mins}m
+                            </span>
+                          </div>
+                          
+                          {/* Vertical Bar */}
+                          <div 
+                            className="w-2.5 rounded-t bg-primary/45 group-hover:bg-primary transition-all theme-transition" 
+                            style={{ height: `${heightPercent}%`, minHeight: "4px" }}
+                          />
+                          <span className="text-[9px] font-bold text-white/30 group-hover:text-white/70 transition-colors">{item.day}</span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+
+              {/* SECTION 2: THEME SELECTOR */}
+              <div className="flex flex-col gap-3">
+                <h3 className="text-xs font-extrabold text-white/50 uppercase tracking-wider">Appearance Themes</h3>
+                
+                {/* Theme presets list */}
+                <div className="grid grid-cols-2 gap-2">
+                  {(Object.keys(themes) as ThemeType[]).map((themeKey) => {
+                    const config = themes[themeKey];
+                    const isSelected = theme === themeKey;
+                    return (
+                      <button
+                        key={themeKey}
+                        onClick={() => setTheme(themeKey)}
+                        className={`flex flex-col text-left p-3 rounded-xl border transition-all cursor-pointer bg-black/25 ${
+                          isSelected
+                            ? "border-primary bg-white/5 shadow-md shadow-primary/5"
+                            : "border-white/5 hover:border-white/10 hover:bg-white/5"
+                        }`}
+                      >
+                        <span className="text-xs font-bold text-white mb-2">{config.name}</span>
+                        
+                        <div 
+                          className="h-6 w-full rounded-md mb-2 border border-white/15"
+                          style={{ background: config.backgroundCSS }}
+                        />
+                        
+                        <div className="flex gap-1 mt-auto">
+                          {config.palette.map((c, i) => (
+                            <span
+                              key={i}
+                              className="h-2 w-2 rounded-full border border-black/20"
+                              style={{ backgroundColor: c }}
+                            />
+                          ))}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Accent Color dots */}
+                <div className="flex flex-col gap-2 mt-1">
+                  <span className="text-[10px] text-white/40 uppercase font-bold tracking-wider">Highlight Color</span>
+                  <div className="flex flex-wrap gap-2.5 p-3 rounded-xl bg-black/25 border border-white/5">
+                    {themes[theme].palette.map((color) => {
+                      const isSelected = accent.toLowerCase() === color.toLowerCase();
+                      const isLight = ["#fffffa", "#d5dddf", "#c2e8ff", "#e5c9d7"].includes(color.toLowerCase());
+                      return (
+                        <button
+                          key={color}
+                          onClick={() => setAccent(color)}
+                          className={`h-7 w-7 rounded-full border flex items-center justify-center cursor-pointer transition-all hover:scale-115 active:scale-95 ${
+                            isSelected ? "border-white scale-105 shadow-lg" : "border-white/10 hover:border-white/20"
+                          }`}
+                          style={{ 
+                            backgroundColor: color, 
+                            boxShadow: isSelected ? `0 0 8px ${color}` : undefined 
+                          }}
+                          title={color}
+                        >
+                          {isSelected && (
+                            <Check 
+                              size={12} 
+                              className={isLight ? "text-black font-extrabold" : "text-white font-extrabold"} 
+                            />
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+
+              {/* SECTION 3: GEMINI API KEY */}
+              <div className="flex flex-col gap-3">
+                <h3 className="text-xs font-extrabold text-white/50 uppercase tracking-wider">Gemini API Key</h3>
+                
+                <div className="flex flex-col gap-2 bg-black/25 border border-white/5 p-3 rounded-2xl">
+                  {/* Gemini API Key Row */}
+                  <div className="flex flex-col gap-1.5 p-2 rounded-xl hover:bg-white/5 transition-colors">
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-2.5">
+                        <div className="h-7 w-7 rounded-lg bg-purple-500/10 border border-purple-500/20 flex items-center justify-center">
+                          <Flame size={14} className="text-purple-500" />
+                        </div>
+                        <span className="text-xs font-bold text-white/80">Gemini AI Key</span>
+                      </div>
+                      <button
+                        onClick={() => setShowGeminiKey(!showGeminiKey)}
+                        className="text-[9px] font-bold text-white/40 hover:text-white transition-colors cursor-pointer outline-none border-none bg-transparent"
+                      >
+                        {showGeminiKey ? "Hide" : "Show"}
+                      </button>
+                    </div>
+                    <input
+                      type={showGeminiKey ? "text" : "password"}
+                      value={geminiKey}
+                      onChange={(e) => handleGeminiKeyChange(e.target.value)}
+                      placeholder="AI_KEY..."
+                      className="w-full bg-white/5 border border-white/10 px-3 py-1.5 rounded-lg text-xs outline-none focus:border-primary/50 text-white placeholder-white/20"
+                    />
+                  </div>
+                </div>
+              </div>
+
+            </div>
+
+            {/* SECTION 5: ACCOUNT SETTINGS & PROFILE (Fixed at bottom) */}
+            <div className="flex flex-col gap-3.5 border-t border-white/10 pt-4 mt-auto flex-shrink-0">
+              <div className="flex items-center justify-between bg-black/20 border border-white/5 p-3 rounded-xl">
+                {/* Initials Avatar */}
+                <div className="flex items-center gap-3">
+                  <div className="relative">
+                    <div 
+                      className="h-10 w-10 rounded-full bg-gradient-to-tr from-primary to-primary/60 flex items-center justify-center text-primary-foreground font-extrabold text-sm border border-white/10 shadow-md theme-transition select-none"
+                    >
+                      NK
+                    </div>
+                    {isLoggedIn && (
+                      <span className="absolute bottom-0 right-0 h-3 w-3 rounded-full bg-green-500 border-2 border-sidebar flex items-center justify-center" />
+                    )}
+                  </div>
+                  
+                  {/* User details */}
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1">
+                      <span className="text-xs font-bold text-white truncate">
+                        {isLoggedIn ? "Neeraj Kumar" : "Guest Mode"}
+                      </span>
+                      {isLoggedIn && <ShieldCheck size={13} className="text-primary theme-transition" />}
+                    </div>
+                    <span className="text-[9px] text-white/40 block truncate">
+                      {isLoggedIn ? "neeraj.kumar@workspace" : "Please log in"}
+                    </span>
+                  </div>
+                </div>
+
+                {/* Login / Logout Action Button */}
+                <button
+                  onClick={() => setIsLoggedIn(!isLoggedIn)}
+                  className="h-8 w-8 rounded-lg hover:bg-white/5 border border-white/5 hover:border-white/15 flex items-center justify-center cursor-pointer transition-colors text-white/60 hover:text-white"
+                  title={isLoggedIn ? "Log Out" : "Log In"}
+                >
+                  {isLoggedIn ? <LogOut size={15} /> : <LogIn size={15} />}
+                </button>
+              </div>
+            </div>
+          </motion.div>
+        ) : (
+          /* 2. Collapsed State Layout (Width 48px) */
+          <motion.div
+            key="closed-sidebar"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.15 }}
+            className="w-12 h-full py-6 flex flex-col justify-between items-center"
+          >
+            {/* Open Button at Top */}
+            <button
+              onClick={onToggle}
+              className="h-8 w-8 rounded-full hover:bg-white/10 transition-colors flex items-center justify-center cursor-pointer text-white/80 hover:text-white"
+              title="Expand Sidebar"
+            >
+              <PanelLeftOpen size={18} />
+            </button>
+
+            {/* Centered Avatar (ppf) at Bottom */}
+            <button 
+              onClick={onToggle}
+              className="relative h-8 w-8 rounded-full bg-gradient-to-tr from-primary to-primary/60 flex items-center justify-center text-primary-foreground font-extrabold text-xs border border-white/10 shadow-lg hover:scale-105 transition-all theme-transition cursor-pointer select-none"
+              title="Open Controls & Settings"
+            >
+              NK
+              <span className="absolute bottom-0 right-0 h-2.5 w-2.5 rounded-full bg-green-500 border-2 border-sidebar flex items-center justify-center" />
+            </button>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </motion.div>
+  );
+}

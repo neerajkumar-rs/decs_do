@@ -1,0 +1,186 @@
+import { NextResponse } from "next/server";
+
+export async function POST(request: Request) {
+  try {
+    const { messages, query, apiKey, todoTasks = [], pomodoroState } = await request.json();
+
+    const actualKey = apiKey || process.env.GEMINI_API_KEY;
+    if (!actualKey) {
+      return NextResponse.json(
+        { error: "Gemini API Key is missing. Please configure it in the Control Center drawer." },
+        { status: 400 }
+      );
+    }
+
+    const tasksSummary = todoTasks.length === 0 
+      ? "No tasks currently in the todo list."
+      : todoTasks.map((t: any) => `- [${t.completed ? "x" : " "}] "${t.text}" (ID: ${t.id}, Urgent: ${t.urgent}, Important: ${t.important}, Pinned: ${t.pinned})`).join("\n");
+
+    const pomoSummary = pomodoroState 
+      ? `Mode: ${pomodoroState.mode}, Running: ${pomodoroState.isRunning}, Time Remaining: ${Math.floor(pomodoroState.timeRemaining / 60)}m ${pomodoroState.timeRemaining % 60}s, Linked Task ID: ${pomodoroState.activeTaskId || "none"}`
+      : "No active Focus Timer state.";
+
+    const systemInstruction = `You are the brain of an agentic infinite canvas workspace containing three pre-spawned widgets: "Agent Chats" (chat box), "Priority Todo List" (Todo tracker), and "Focus Timer" (Pomodoro).
+You must respond ONLY with a single JSON object. Do not include markdown wraps like \`\`\`json or any other text before/after the JSON. Just return pure JSON.
+
+Your JSON response must follow this schema:
+{
+  "reply": "A helpful, friendly, PA-like message to show to the user in a chat window (e.g. 'Sure! I have added that task to your list.')",
+  "actions": [
+     // An array of action objects to perform in order, or empty if no action is needed
+  ]
+}
+
+CRITICAL: Keep your "reply" extremely short, concise, and direct (max 2 sentences, ideally 1). Avoid wordy explanations, greeting fluff, or formatting excess to save response tokens ("penny pincher mode").
+
+Available Actions:
+1. { "type": "zoom_in" } : Zoom in on the canvas viewport
+2. { "type": "zoom_out" } : Zoom out of the canvas viewport
+3. { "type": "recenter_canvas" } : Reset zoom and fit all widgets centered
+4. { "type": "add_todo_task", "text": "string" } : Add a task to the Priority Todo List
+5. { "type": "toggle_todo_task", "text": "string" } : Complete/uncomplete a task matching the exact task text
+6. { "type": "delete_todo_task", "text": "string" } : Delete a task matching the text from the Todo List
+7. { "type": "delete_all_todo_tasks" } : Delete/clear all tasks from the Todo List
+8. { "type": "pin_todo_task", "text": "string" } : Star/pin a task to the top 3 daily priorities
+9. { "type": "start_pomodoro" } : Start the focus timer countdown
+10. { "type": "pause_pomodoro" } : Pause the focus timer countdown
+11. { "type": "reset_pomodoro" } : Reset the focus timer session duration
+12. { "type": "link_todo_task", "taskId": "string" } : Link a task (by text or ID) to the focus timer
+13. { "type": "update_pomo_durations", "focusMins": number, "breakMins": number } : Update session focus and break times
+14. { "type": "set_pomo_animation", "animationType": "ring" | "water" | "tree" } : Set focus timer visual style
+15. { "type": "play_media" } : Play the ambient study music
+16. { "type": "pause_media" } : Pause the ambient study music
+17. { "type": "next_media" } : Play the next song/track
+18. { "type": "previous_media" } : Play the previous song/track
+19. { "type": "select_playlist", "playlistIndex": number } : Change to a playlist by index (0: Lofi Study, 1: Deep Focus, 2: Synthwave, 3: Rainy Day, 4: Classical Focus, 5: Cafe Background)
+20. { "type": "move_widget", "widgetType": "todo" | "pomodoro" | "agent-chat" | "media", "gridCol": 1 | 2, "gridRow": 1 | 2 } : Move a widget to another grid slot (use "media" for Ambient Player)
+21. { "type": "set_theme", "theme": "teal" | "blue" | "lavender" | "green" } : Set the workspace style theme
+22. { "type": "set_accent", "accent": "string" } : Set accent color (hex code like #ff0055)
+
+Current Workspace Context:
+--- Active Todo Tasks ---
+${tasksSummary}
+
+--- Focus Timer State ---
+${pomoSummary}
+---
+
+User Intent Parsing Rules:
+- Answer questions directly using the Current Workspace Context above. For example, if the user asks "how many tasks do I have left?" or "what's on my list?", look at the Active Todo Tasks and reply with the count or names of uncompleted tasks.
+- If the user wants to add, toggle, resize, theme, start, or play widgets and tools, include the correct actions in the "actions" array.
+- You can return MULTIPLE action objects inside the "actions" array to perform multi-step process workflows in a single turn. For example, if the user says "change theme to blue, start music, and delete chemistry", include all three corresponding actions in the array in order.
+- If they ask a general informational question, answer it in the "reply" and leave "actions" empty.`;
+
+    // Map message history to Gemini contents structure
+    // Ensure we filter out any message that has an empty text (e.g. while generating/typing)
+    const validMessages = messages.filter((m: any) => m.text && m.text.trim().length > 0);
+    
+    const contents = validMessages.map((m: any) => ({
+      role: m.sender === "user" ? "user" : "model",
+      parts: [{ text: m.text }]
+    }));
+
+    const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${actualKey}`;
+
+    const payload = {
+      contents,
+      systemInstruction: {
+        parts: [{ text: systemInstruction }]
+      },
+      generationConfig: {
+        responseMimeType: "application/json",
+        maxOutputTokens: 800
+      }
+    };
+
+    let responseText = "";
+    let apiResponse: Response | null = null;
+
+    try {
+      apiResponse = await fetch(geminiUrl, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify(payload)
+      });
+
+      if (apiResponse.ok) {
+        const resJson = await apiResponse.json();
+        responseText = resJson.candidates?.[0]?.content?.parts?.[0]?.text || "";
+      }
+    } catch (e) {
+      console.error("Gemini 2.5 flash API call failed, trying fallback to Gemma", e);
+    }
+
+    // Fallback to gemma-4-26b-a4b-it if primary call failed or yielded empty output
+    if (!responseText || !apiResponse?.ok) {
+      console.log("Falling back to gemma-4-26b-a4b-it model...");
+      const gemmaUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemma-4-26b-a4b-it:generateContent?key=${actualKey}`;
+      
+      try {
+        const fallbackResponse = await fetch(gemmaUrl, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json"
+          },
+          body: JSON.stringify(payload)
+        });
+
+        if (fallbackResponse.ok) {
+          const resJson = await fallbackResponse.json();
+          responseText = resJson.candidates?.[0]?.content?.parts?.[0]?.text || "";
+        } else {
+          const errText = await fallbackResponse.text();
+          return NextResponse.json({ error: `Gemma Fallback API Error: ${errText}` }, { status: fallbackResponse.status });
+        }
+      } catch (fallbackError: any) {
+        return NextResponse.json({ error: `Fallback model gemma-4-26b-a4b-it failed: ${fallbackError.message}` }, { status: 500 });
+      }
+    }
+
+    if (!responseText) {
+      return NextResponse.json({ error: "Empty response received from both primary and fallback models." }, { status: 500 });
+    }
+
+    // Try parsing the text response from Gemini/Gemma
+    let jsonText = responseText.trim();
+    
+    // 1. Strip markdown code block markers if the model included them (e.g. ```json ... ```)
+    if (jsonText.startsWith("```")) {
+      const firstLineEnd = jsonText.indexOf("\n");
+      const lastLineStart = jsonText.lastIndexOf("```");
+      if (firstLineEnd !== -1 && lastLineStart !== -1 && lastLineStart > firstLineEnd) {
+        jsonText = jsonText.substring(firstLineEnd + 1, lastLineStart).trim();
+      } else {
+        jsonText = jsonText.replace(/^```(json)?|```$/g, "").trim();
+      }
+    }
+    
+    // 2. If it still doesn't start with '{', look for the first brace pair to isolate the JSON
+    if (!jsonText.startsWith("{")) {
+      const startIdx = jsonText.indexOf("{");
+      const endIdx = jsonText.lastIndexOf("}");
+      if (startIdx !== -1 && endIdx !== -1 && endIdx > startIdx) {
+        jsonText = jsonText.substring(startIdx, endIdx + 1).trim();
+      }
+    }
+
+    let result;
+    try {
+      result = JSON.parse(jsonText);
+    } catch (parseError) {
+      console.warn("Failed to parse JSON response, falling back to conversational format", parseError);
+      // Fallback: treat the raw responseText as the conversational reply
+      result = {
+        reply: responseText,
+        actions: []
+      };
+    }
+
+    return NextResponse.json(result);
+
+  } catch (error: any) {
+    return NextResponse.json({ error: error.message || "Failed to process request" }, { status: 500 });
+  }
+}
