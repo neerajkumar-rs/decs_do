@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect } from "react";
 import { ThemeContext, ThemeType, themes, ThemeConfig } from "@/lib/theme-context";
+import { supabase } from "@/lib/supabase";
 
 interface ThemeProviderProps {
   children: React.ReactNode;
@@ -33,6 +34,7 @@ export function ThemeProvider({ children }: ThemeProviderProps) {
   const [theme, setThemeState] = useState<ThemeType>("teal");
   const [accent, setAccentState] = useState<string>("#78CDD7");
   const [isMounted, setIsMounted] = useState(false);
+  const [userId, setUserId] = useState<string | null>(null);
 
   // Load from localStorage on mount
   useEffect(() => {
@@ -50,7 +52,28 @@ export function ThemeProvider({ children }: ThemeProviderProps) {
     setIsMounted(true);
   }, []);
 
-  const setTheme = (newTheme: ThemeType) => {
+  // Sync with Supabase auth
+  useEffect(() => {
+    const { data: { subscription } } = supabase.auth.onAuthStateChange(async (_event, session) => {
+      const user = session?.user ?? null;
+      setUserId(user?.id ?? null);
+      if (user) {
+        // Fetch profile theme/accent
+        const { data } = await supabase
+          .from("user_profiles")
+          .select("theme, accent")
+          .eq("id", user.id)
+          .single();
+        if (data) {
+          if (data.theme && themes[data.theme as ThemeType]) setThemeState(data.theme as ThemeType);
+          if (data.accent) setAccentState(data.accent);
+        }
+      }
+    });
+    return () => subscription.unsubscribe();
+  }, []);
+
+  const setTheme = async (newTheme: ThemeType) => {
     if (themes[newTheme]) {
       setThemeState(newTheme);
       localStorage.setItem("decdo-theme", newTheme);
@@ -58,12 +81,26 @@ export function ThemeProvider({ children }: ThemeProviderProps) {
       const newAccent = themes[newTheme].defaultAccent;
       setAccentState(newAccent);
       localStorage.setItem("decdo-accent", newAccent);
+
+      if (userId) {
+        await supabase
+          .from("user_profiles")
+          .update({ theme: newTheme, accent: newAccent, updated_at: new Date().toISOString() })
+          .eq("id", userId);
+      }
     }
   };
 
-  const setAccent = (newAccent: string) => {
+  const setAccent = async (newAccent: string) => {
     setAccentState(newAccent);
     localStorage.setItem("decdo-accent", newAccent);
+
+    if (userId) {
+      await supabase
+        .from("user_profiles")
+        .update({ accent: newAccent, updated_at: new Date().toISOString() })
+        .eq("id", userId);
+    }
   };
 
   const themeConfig = themes[theme];

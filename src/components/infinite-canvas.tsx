@@ -3,6 +3,7 @@
 import React, { useState, useRef, useEffect, useImperativeHandle, forwardRef } from "react";
 import { ZoomIn, ZoomOut, Maximize2, Sparkles, HelpCircle, Move } from "lucide-react";
 import { CanvasTile } from "./canvas-tile";
+import { supabase } from "@/lib/supabase";
 
 export interface ActionItem {
   id: string;
@@ -92,38 +93,244 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, {}>((props, ref) => 
   ]);
   const [todoTasks, setTodoTasks] = useState<TodoTask[]>([]);
   const isInitialMount = useRef(true);
+  const [userId, setUserId] = useState<string | null>(null);
+  const [isCloudStateLoaded, setIsCloudStateLoaded] = useState(false);
 
-  // Load todoTasks initially
+  // References to keep track of the database values to prevent overwriting cloud state with local defaults during state transitions
+  const dbTasksRef = useRef<TodoTask[] | null>(null);
+  const dbWidgetsRef = useRef<WidgetData[] | null>(null);
+  const dbMessagesRef = useRef<Message[] | null>(null);
+
+  // Sync with Supabase Auth & load profile state on login
   useEffect(() => {
-    const saved = localStorage.getItem("decdo-tasks");
-    if (saved) {
-      try {
-        setTodoTasks(JSON.parse(saved));
-      } catch (e) {
-        console.error(e);
+    const { data: { subscription } } = supabase.auth.onAuthStateChange(async (_event, session) => {
+      const user = session?.user ?? null;
+      setUserId(user?.id ?? null);
+      if (user) {
+        // Fetch profile tasks, widgets, focus stats, and tool settings
+        const { data } = await supabase
+          .from("user_profiles")
+          .select("tasks, widgets, focus_stats, pomo_settings, media_settings, todo_settings, chat_messages")
+          .eq("id", user.id)
+          .single();
+
+        if (data) {
+          // Sync tasks
+          if (Array.isArray(data.tasks) && data.tasks.length > 0) {
+            dbTasksRef.current = data.tasks;
+            setTodoTasks(data.tasks);
+          } else {
+            const saved = localStorage.getItem("decdo-tasks");
+            if (saved) {
+              try { 
+                const parsed = JSON.parse(saved);
+                dbTasksRef.current = parsed;
+                setTodoTasks(parsed);
+                await supabase.from("user_profiles").update({ tasks: parsed }).eq("id", user.id);
+              } catch (e) {}
+            } else {
+              const defaultTasks = [
+                { id: "task-1", text: "Create workspace layout", completed: true, urgent: true, important: true, pinned: true },
+                { id: "task-2", text: "Develop dynamic tiling flow", completed: false, urgent: true, important: true, pinned: true },
+                { id: "task-3", text: "Design interactive Agent Chats", completed: false, urgent: false, important: true, pinned: false },
+                { id: "task-4", text: "Submit quarterly report ASAP", completed: false, urgent: true, important: false, pinned: false },
+                { id: "task-5", text: "Read productivity articles", completed: false, urgent: false, important: false, pinned: false }
+              ];
+              dbTasksRef.current = defaultTasks;
+              setTodoTasks(defaultTasks);
+              await supabase.from("user_profiles").update({ tasks: defaultTasks }).eq("id", user.id);
+            }
+          }
+
+          // Sync widgets
+          if (Array.isArray(data.widgets) && data.widgets.length > 0) {
+            dbWidgetsRef.current = data.widgets;
+            setWidgets(data.widgets);
+          } else {
+            // Persist the default widgets immediately to Supabase
+            dbWidgetsRef.current = widgets;
+            await supabase.from("user_profiles").update({ widgets }).eq("id", user.id);
+          }
+
+          // Sync focus stats
+          if (data.focus_stats) {
+            localStorage.setItem("decdo-focus-stats", JSON.stringify(data.focus_stats));
+            window.dispatchEvent(new Event("decdo-stats-updated"));
+          } else {
+            const localStats = localStorage.getItem("decdo-focus-stats");
+            if (localStats) {
+              try {
+                const parsed = JSON.parse(localStats);
+                await supabase.from("user_profiles").update({ focus_stats: parsed }).eq("id", user.id);
+              } catch (e) {}
+            }
+          }
+
+          // Sync Pomodoro/Focus settings
+          if (data.pomo_settings) {
+            localStorage.setItem("decdo-pomo-settings", JSON.stringify(data.pomo_settings));
+            if (data.pomo_settings.animationType) {
+              localStorage.setItem("decdo-pomo-animation", data.pomo_settings.animationType);
+              window.dispatchEvent(new CustomEvent("decdo-pomo-animation-change", { detail: data.pomo_settings.animationType }));
+            }
+            setPomoState((prev) => ({
+              ...prev,
+              focusDuration: data.pomo_settings.focusDuration ?? 25 * 60,
+              breakDuration: data.pomo_settings.breakDuration ?? 5 * 60,
+              longBreakDuration: data.pomo_settings.longBreakDuration ?? 15 * 60,
+              longBreakInterval: data.pomo_settings.longBreakInterval ?? 4,
+              autoStartBreaks: data.pomo_settings.autoStartBreaks ?? false,
+              autoStartFocus: data.pomo_settings.autoStartFocus ?? false,
+              timeRemaining: prev.mode === "focus" ? (data.pomo_settings.focusDuration ?? 25 * 60) : prev.timeRemaining,
+              totalDuration: prev.mode === "focus" ? (data.pomo_settings.focusDuration ?? 25 * 60) : prev.totalDuration,
+            }));
+          }
+
+          // Sync Media settings
+          if (data.media_settings) {
+            localStorage.setItem("decdo-media-settings", JSON.stringify(data.media_settings));
+            window.dispatchEvent(new Event("decdo-media-settings-reloaded"));
+          }
+
+          // Sync Todo view settings
+          if (data.todo_settings) {
+            localStorage.setItem("decdo-todo-settings", JSON.stringify(data.todo_settings));
+            window.dispatchEvent(new Event("decdo-todo-settings-reloaded"));
+          }
+
+          // Sync chat history
+          if (Array.isArray(data.chat_messages) && data.chat_messages.length > 0) {
+            dbMessagesRef.current = data.chat_messages;
+            setMessages(data.chat_messages);
+          }
+        }
+        setIsCloudStateLoaded(true);
+      } else {
+        setIsCloudStateLoaded(false);
+        // Reset refs on logout
+        dbTasksRef.current = null;
+        dbWidgetsRef.current = null;
+        dbMessagesRef.current = null;
       }
-    } else {
-      const initial = [
-        { id: "task-1", text: "Create workspace layout", completed: true, urgent: true, important: true, pinned: true },
-        { id: "task-2", text: "Develop dynamic tiling flow", completed: false, urgent: true, important: true, pinned: true },
-        { id: "task-3", text: "Design interactive Agent Chats", completed: false, urgent: false, important: true, pinned: false },
-        { id: "task-4", text: "Submit quarterly report ASAP", completed: false, urgent: true, important: false, pinned: false },
-        { id: "task-5", text: "Read productivity articles", completed: false, urgent: false, important: false, pinned: false }
-      ];
-      setTodoTasks(initial);
-      localStorage.setItem("decdo-tasks", JSON.stringify(initial));
-    }
+    });
+
+    return () => subscription.unsubscribe();
   }, []);
 
-  // Persist todoTasks on updates
+  // Listen to Pomo, Media, and Todo settings change events to push to Supabase
   useEffect(() => {
-    if (isInitialMount.current) {
-      isInitialMount.current = false;
-      return;
-    }
+    if (!userId || !isCloudStateLoaded) return;
+
+    const handlePomoSettingsChange = () => {
+      const stored = localStorage.getItem("decdo-pomo-settings");
+      if (stored) {
+        try {
+          const parsed = JSON.parse(stored);
+          supabase
+            .from("user_profiles")
+            .update({ pomo_settings: parsed, updated_at: new Date().toISOString() })
+            .eq("id", userId)
+            .then(({ error }) => {
+              if (error) console.error("Error saving pomo settings:", error);
+            });
+        } catch (e) {}
+      }
+    };
+
+    const handleMediaSettingsChange = () => {
+      const stored = localStorage.getItem("decdo-media-settings");
+      if (stored) {
+        try {
+          const parsed = JSON.parse(stored);
+          supabase
+            .from("user_profiles")
+            .update({ media_settings: parsed, updated_at: new Date().toISOString() })
+            .eq("id", userId)
+            .then(({ error }) => {
+              if (error) console.error("Error saving media settings:", error);
+            });
+        } catch (e) {}
+      }
+    };
+
+    const handleTodoSettingsChange = () => {
+      const stored = localStorage.getItem("decdo-todo-settings");
+      if (stored) {
+        try {
+          const parsed = JSON.parse(stored);
+          supabase
+            .from("user_profiles")
+            .update({ todo_settings: parsed, updated_at: new Date().toISOString() })
+            .eq("id", userId)
+            .then(({ error }) => {
+              if (error) console.error("Error saving todo settings:", error);
+            });
+        } catch (e) {}
+      }
+    };
+
+    window.addEventListener("decdo-pomo-settings-changed", handlePomoSettingsChange);
+    window.addEventListener("decdo-media-settings-changed", handleMediaSettingsChange);
+    window.addEventListener("decdo-todo-settings-changed", handleTodoSettingsChange);
+
+    return () => {
+      window.removeEventListener("decdo-pomo-settings-changed", handlePomoSettingsChange);
+      window.removeEventListener("decdo-media-settings-changed", handleMediaSettingsChange);
+      window.removeEventListener("decdo-todo-settings-changed", handleTodoSettingsChange);
+    };
+  }, [userId, isCloudStateLoaded]);
+
+  // Sync chat messages to Supabase
+  useEffect(() => {
+    if (!userId || !isCloudStateLoaded) return;
+    if (messages.length <= 1 && messages[0]?.id === "msg-initial") return; // skip initial message sync
+    if (dbMessagesRef.current === messages) return;
+    dbMessagesRef.current = messages;
+
+    supabase
+      .from("user_profiles")
+      .update({ chat_messages: messages, updated_at: new Date().toISOString() })
+      .eq("id", userId)
+      .then(({ error }) => {
+        if (error) console.error("Error syncing chat messages:", error);
+      });
+  }, [messages, userId, isCloudStateLoaded]);
+
+  // Sync tasks to Supabase
+  useEffect(() => {
+    if (!userId || !isCloudStateLoaded) return;
+    // Skip if state was set by database pull to prevent overwriting cloud data
+    if (dbTasksRef.current === todoTasks) return;
+    dbTasksRef.current = todoTasks;
+
     localStorage.setItem("decdo-tasks", JSON.stringify(todoTasks));
     window.dispatchEvent(new Event("decdo-stats-updated"));
-  }, [todoTasks]);
+
+    supabase
+      .from("user_profiles")
+      .update({ tasks: todoTasks, updated_at: new Date().toISOString() })
+      .eq("id", userId)
+      .then(({ error }) => {
+        if (error) console.error("Error syncing tasks:", error);
+      });
+  }, [todoTasks, userId, isCloudStateLoaded]);
+
+  // Sync widgets positions to Supabase
+  useEffect(() => {
+    if (!userId || !isCloudStateLoaded) return;
+    if (widgets.length === 0) return;
+    // Skip if state was set by database pull to prevent overwriting cloud data
+    if (dbWidgetsRef.current === widgets) return;
+    dbWidgetsRef.current = widgets;
+
+    supabase
+      .from("user_profiles")
+      .update({ widgets, updated_at: new Date().toISOString() })
+      .eq("id", userId)
+      .then(({ error }) => {
+        if (error) console.error("Error syncing widgets:", error);
+      });
+  }, [widgets, userId, isCloudStateLoaded]);
 
   const [pomoState, setPomoState] = useState<PomodoroState>({
     timeRemaining: 25 * 60,
@@ -140,7 +347,7 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, {}>((props, ref) => 
   });
   const [activePomoTaskId, setActivePomoTaskId] = useState<string | null>(null);
 
-  // Record completed focus session side-effect
+  // Record completed focus session side-effect (both local & cloud)
   useEffect(() => {
     if (pomoState.completedCycles > 0) {
       const focusMins = Math.round(pomoState.focusDuration / 60) || 25;
@@ -183,8 +390,18 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, {}>((props, ref) => 
       stats.lastActiveDate = currentDateStr;
       localStorage.setItem("decdo-focus-stats", JSON.stringify(stats));
       window.dispatchEvent(new Event("decdo-stats-updated"));
+
+      if (userId) {
+        supabase
+          .from("user_profiles")
+          .update({ focus_stats: stats, updated_at: new Date().toISOString() })
+          .eq("id", userId)
+          .then(({ error }) => {
+            if (error) console.error("Error syncing focus stats:", error);
+          });
+      }
     }
-  }, [pomoState.completedCycles]);
+  }, [pomoState.completedCycles, userId]);
 
   // Auto-link first uncompleted task if activePomoTaskId is null
   useEffect(() => {
@@ -527,8 +744,6 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, {}>((props, ref) => 
     setMessages((prev) => [...prev, userMsg]);
     focusWidget("agent-chat-1");
 
-    const apiKey = localStorage.getItem("decdo-gemini-key") || "";
-
     const aiMsgId = `msg-ai-${Date.now()}`;
     const aiMsg: Message = {
       id: aiMsgId,
@@ -544,69 +759,71 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, {}>((props, ref) => 
     setMessages((prev) => {
       const recentMessages = prev.filter(m => m.id !== aiMsgId).slice(-15);
       
-      fetch("/api/chat", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json"
-        },
-        body: JSON.stringify({
-          messages: recentMessages,
-          query: messageText,
-          apiKey: apiKey,
-          todoTasks: todoTasks,
-          pomodoroState: {
-            mode: pomoState.mode,
-            isRunning: pomoState.isRunning,
-            timeRemaining: pomoState.timeRemaining,
-            totalDuration: pomoState.totalDuration,
-            activeTaskId: activePomoTaskId
-          }
+      supabase.auth.getSession().then(({ data: { session } }) => {
+        fetch("/api/chat", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "Authorization": `Bearer ${session?.access_token || ""}`
+          },
+          body: JSON.stringify({
+            messages: recentMessages,
+            query: messageText,
+            todoTasks: todoTasks,
+            pomodoroState: {
+              mode: pomoState.mode,
+              isRunning: pomoState.isRunning,
+              timeRemaining: pomoState.timeRemaining,
+              totalDuration: pomoState.totalDuration,
+              activeTaskId: activePomoTaskId
+            }
+          })
         })
-      })
-      .then(async (res) => {
-        const data = await res.json();
-        if (!res.ok) {
-          throw new Error(data.error || "Failed to query Gemini API");
-        }
-
-        const aiResponseText = data.reply || "Done!";
-        const actions = data.actions || [];
-
-        if (typingIntervalRef.current) {
-          clearInterval(typingIntervalRef.current);
-        }
-
-        let currentText = "";
-        const charArray = aiResponseText.split("");
-        let charIndex = 0;
-
-        typingIntervalRef.current = setInterval(() => {
-          if (charIndex < charArray.length) {
-            currentText += charArray[charIndex];
-            setMessages((innerPrev) => innerPrev.map(m => m.id === aiMsgId ? { ...m, text: currentText } : m));
-            charIndex++;
-          } else {
-            if (typingIntervalRef.current) {
-              clearInterval(typingIntervalRef.current);
-              typingIntervalRef.current = null;
-            }
-            setMessages((innerPrev) => innerPrev.map(m => m.id === aiMsgId ? { ...m, isTyping: false } : m));
-
-            // Run action list sequentially under the hood
-            if (actions.length > 0) {
-              executeActions(actions);
-            }
+        .then(async (res) => {
+          const data = await res.json();
+          if (!res.ok) {
+            throw new Error(data.error || "Failed to query Gemini API");
           }
-        }, 20);
-      })
-      .catch((err) => {
-        console.error(err);
-        const errMsg = err.message || "An error occurred while connecting to the Gemini AI Brain.";
-        setMessages((innerPrev) => innerPrev.map(m => m.id === aiMsgId ? { 
-          ...m, 
-          text: `Error: ${errMsg}`, 
-          isTyping: false 
-        } : m));
+
+          const aiResponseText = data.reply || "Done!";
+          const actions = data.actions || [];
+
+          if (typingIntervalRef.current) {
+            clearInterval(typingIntervalRef.current);
+          }
+
+          let currentText = "";
+          const charArray = aiResponseText.split("");
+          let charIndex = 0;
+
+          typingIntervalRef.current = setInterval(() => {
+            if (charIndex < charArray.length) {
+              currentText += charArray[charIndex];
+              setMessages((innerPrev) => innerPrev.map(m => m.id === aiMsgId ? { ...m, text: currentText } : m));
+              charIndex++;
+            } else {
+              if (typingIntervalRef.current) {
+                clearInterval(typingIntervalRef.current);
+                typingIntervalRef.current = null;
+              }
+              setMessages((innerPrev) => innerPrev.map(m => m.id === aiMsgId ? { ...m, isTyping: false } : m));
+
+              // Run action list sequentially under the hood
+              if (actions.length > 0) {
+                executeActions(actions);
+              }
+            }
+          }, 20);
+        })
+        .catch((err) => {
+          console.error(err);
+          const errMsg = err.message || "An error occurred while connecting to the Gemini AI Brain.";
+          setMessages((innerPrev) => innerPrev.map(m => m.id === aiMsgId ? { 
+            ...m, 
+            text: `Error: ${errMsg}`, 
+            isTyping: false 
+          } : m));
+        });
       });
 
       return prev;

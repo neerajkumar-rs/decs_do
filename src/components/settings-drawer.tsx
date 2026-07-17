@@ -4,6 +4,7 @@ import React, { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { Check, PanelLeftClose, PanelLeftOpen, ShieldCheck, Flame, Calendar, Music, LogOut, LogIn, BarChart2 } from "lucide-react";
 import { useTheme, ThemeType, themes } from "@/lib/theme-context";
+import { supabase } from "@/lib/supabase";
 
 interface SettingsDrawerProps {
   isOpen: boolean;
@@ -13,21 +14,111 @@ interface SettingsDrawerProps {
 export function SettingsDrawer({ isOpen, onToggle }: SettingsDrawerProps) {
   const { theme, accent, setTheme, setAccent } = useTheme();
 
-  // Auth mock state
-  const [isLoggedIn, setIsLoggedIn] = useState(true);
+  const [userId, setUserId] = useState<string | null>(null);
+  const [userEmail, setUserEmail] = useState<string | null>(null);
+
+  const [cloudDisplayName, setCloudDisplayName] = useState<string | null>(null);
 
   // Gemini API Key configs
   const [geminiKey, setGeminiKey] = useState("");
   const [showGeminiKey, setShowGeminiKey] = useState(false);
 
   useEffect(() => {
-    setGeminiKey(localStorage.getItem("decdo-gemini-key") || "");
+    const { data: { subscription } } = supabase.auth.onAuthStateChange(async (_event, session) => {
+      const user = session?.user ?? null;
+      setUserId(user?.id ?? null);
+      setUserEmail(user?.email ?? null);
+      if (user) {
+        // Fetch display name from Supabase profile
+        const { data } = await supabase
+          .from("user_profiles")
+          .select("display_name")
+          .eq("id", user.id)
+          .single();
+        if (data?.display_name) {
+          setCloudDisplayName(data.display_name);
+        }
+
+        // Fetch decrypted Gemini key securely from our API route
+        try {
+          const { data: { session: currentSession } } = await supabase.auth.getSession();
+          const res = await fetch("/api/key", {
+            headers: {
+              "Authorization": `Bearer ${currentSession?.access_token || ""}`
+            }
+          });
+          if (res.ok) {
+            const keyJson = await res.json();
+            if (keyJson.apiKey) {
+              setGeminiKey(keyJson.apiKey);
+            }
+          }
+        } catch (e) {
+          console.error("Could not fetch API key securely:", e);
+        }
+      }
+    });
+    return () => subscription.unsubscribe();
   }, []);
 
-  const handleGeminiKeyChange = (val: string) => {
+  const handleGeminiKeyChange = async (val: string) => {
     setGeminiKey(val);
-    localStorage.setItem("decdo-gemini-key", val);
+    try {
+      const { data: { session: currentSession } } = await supabase.auth.getSession();
+      await fetch("/api/key", {
+        method: "POST",
+        headers: { 
+          "Content-Type": "application/json",
+          "Authorization": `Bearer ${currentSession?.access_token || ""}`
+        },
+        body: JSON.stringify({ apiKey: val })
+      });
+    } catch (e) {
+      console.error("Error saving API Key securely:", e);
+    }
   };
+
+  const handleSignOut = async () => {
+    await supabase.auth.signOut();
+    setCloudDisplayName(null);
+    localStorage.removeItem("decdo-tasks");
+    localStorage.removeItem("decdo-focus-stats");
+    localStorage.removeItem("decdo-gemini-key");
+  };
+
+  // Extract display name and initials from email username or custom display name
+  const getProfileDetails = (email: string | null) => {
+    if (cloudDisplayName) {
+      const parts = cloudDisplayName.trim().split(/\s+/);
+      const initials = parts.length >= 2
+        ? parts[0].charAt(0).toUpperCase() + parts[parts.length - 1].charAt(0).toUpperCase()
+        : cloudDisplayName.substring(0, 2).toUpperCase();
+      return { name: cloudDisplayName, initials };
+    }
+
+    if (!email) return { name: "Guest User", initials: "U" };
+    const username = email.split("@")[0];
+    const parts = username.split(/[._-]/);
+    
+    if (parts.length >= 2) {
+      const firstName = parts[0].charAt(0).toUpperCase() + parts[0].slice(1);
+      const lastName = parts[1].charAt(0).toUpperCase() + parts[1].slice(1);
+      return { 
+        name: `${firstName} ${lastName}`, 
+        initials: parts[0].charAt(0).toUpperCase() + parts[1].charAt(0).toUpperCase() 
+      };
+    }
+    
+    const capitalized = username.charAt(0).toUpperCase() + username.slice(1);
+    if (username.toLowerCase().startsWith("neerajkumar")) {
+      return { name: "Neeraj Kumar", initials: "NK" };
+    }
+    return { name: capitalized, initials: username.charAt(0).toUpperCase() };
+  };
+
+  const profile = getProfileDetails(userEmail);
+  const initials = profile.initials;
+  const displayName = profile.name;
 
   const [stats, setStats] = useState({
     streak: 5,
@@ -349,34 +440,32 @@ export function SettingsDrawer({ isOpen, onToggle }: SettingsDrawerProps) {
                     <div 
                       className="h-10 w-10 rounded-full bg-gradient-to-tr from-primary to-primary/60 flex items-center justify-center text-primary-foreground font-extrabold text-sm border border-white/10 shadow-md theme-transition select-none"
                     >
-                      NK
+                      {initials}
                     </div>
-                    {isLoggedIn && (
-                      <span className="absolute bottom-0 right-0 h-3 w-3 rounded-full bg-green-500 border-2 border-sidebar flex items-center justify-center" />
-                    )}
+                    <span className="absolute bottom-0 right-0 h-3 w-3 rounded-full bg-green-500 border-2 border-sidebar flex items-center justify-center" />
                   </div>
                   
                   {/* User details */}
                   <div className="min-w-0">
                     <div className="flex items-center gap-1">
                       <span className="text-xs font-bold text-white truncate">
-                        {isLoggedIn ? "Neeraj Kumar" : "Guest Mode"}
+                        {displayName}
                       </span>
-                      {isLoggedIn && <ShieldCheck size={13} className="text-primary theme-transition" />}
+                      <ShieldCheck size={13} className="text-primary theme-transition" />
                     </div>
                     <span className="text-[9px] text-white/40 block truncate">
-                      {isLoggedIn ? "neeraj.kumar@workspace" : "Please log in"}
+                      {userEmail}
                     </span>
                   </div>
                 </div>
 
-                {/* Login / Logout Action Button */}
+                {/* Log Out Action Button */}
                 <button
-                  onClick={() => setIsLoggedIn(!isLoggedIn)}
+                  onClick={handleSignOut}
                   className="h-8 w-8 rounded-lg hover:bg-white/5 border border-white/5 hover:border-white/15 flex items-center justify-center cursor-pointer transition-colors text-white/60 hover:text-white"
-                  title={isLoggedIn ? "Log Out" : "Log In"}
+                  title="Log Out"
                 >
-                  {isLoggedIn ? <LogOut size={15} /> : <LogIn size={15} />}
+                  <LogOut size={15} />
                 </button>
               </div>
             </div>
@@ -406,7 +495,7 @@ export function SettingsDrawer({ isOpen, onToggle }: SettingsDrawerProps) {
               className="relative h-8 w-8 rounded-full bg-gradient-to-tr from-primary to-primary/60 flex items-center justify-center text-primary-foreground font-extrabold text-xs border border-white/10 shadow-lg hover:scale-105 transition-all theme-transition cursor-pointer select-none"
               title="Open Controls & Settings"
             >
-              NK
+              {initials}
               <span className="absolute bottom-0 right-0 h-2.5 w-2.5 rounded-full bg-green-500 border-2 border-sidebar flex items-center justify-center" />
             </button>
           </motion.div>

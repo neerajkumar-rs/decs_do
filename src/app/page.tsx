@@ -1,13 +1,49 @@
 "use client";
 
-import React, { useState, useRef } from "react";
+import React, { useState, useRef, useEffect } from "react";
 import { SettingsDrawer } from "@/components/settings-drawer";
 import { InfiniteCanvas, InfiniteCanvasRef } from "@/components/infinite-canvas";
 import { FloatingChatInput } from "@/components/floating-chat-input";
+import { supabase } from "@/lib/supabase";
+import { User } from "@supabase/supabase-js";
+import { 
+  Flame, Sparkles, Loader2, KeyRound, Mail, Eye, EyeOff, Bot, 
+  ArrowRight, ShieldCheck, Zap, LayoutGrid, Music, HelpCircle, X, User as UserIcon
+} from "lucide-react";
 
 export default function Home() {
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const canvasRef = useRef<InfiniteCanvasRef>(null);
+
+  // Authentication State
+  const [user, setUser] = useState<User | null>(null);
+  const [loading, setLoading] = useState(true);
+  
+  // Auth Form State
+  const [showAuthModal, setShowAuthModal] = useState(false);
+  const [authMode, setAuthMode] = useState<"login" | "register">("login");
+  const [displayName, setDisplayName] = useState("");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+  const [errorMsg, setErrorMsg] = useState("");
+  const [authLoading, setAuthLoading] = useState(false);
+
+  useEffect(() => {
+    // Check active session
+    supabase.auth.getSession().then(({ data: { session } }) => {
+      setUser(session?.user ?? null);
+      setLoading(false);
+    });
+
+    // Listen for auth state transitions
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+      setUser(session?.user ?? null);
+      setLoading(false);
+    });
+
+    return () => subscription.unsubscribe();
+  }, []);
 
   const toggleDrawer = () => {
     setIsDrawerOpen(!isDrawerOpen);
@@ -17,6 +53,408 @@ export default function Home() {
     canvasRef.current?.handleAgentCommand(message);
   };
 
+  const handleAuthSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMsg("");
+    setAuthLoading(true);
+
+    // Friendly check for unconfigured local variables
+    const supabaseUrlVal = process.env.NEXT_PUBLIC_SUPABASE_URL;
+    const supabaseKeyVal = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
+
+    const isPlaceholderUrl = supabaseUrlVal === "https://placeholder-url.supabase.co" || !supabaseUrlVal;
+    const isPlaceholderKey = supabaseKeyVal === "placeholder-anon-key" || !supabaseKeyVal;
+
+    if (isPlaceholderUrl || isPlaceholderKey) {
+      setErrorMsg("Supabase credentials are not configured. Please create a .env.local file in the project root and add your real NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY variables.");
+      setAuthLoading(false);
+      return;
+    }
+
+    try {
+      const cleanEmail = email.trim().toLowerCase();
+      if (authMode === "login") {
+        const { error } = await supabase.auth.signInWithPassword({ email: cleanEmail, password });
+        if (error) throw error;
+        setShowAuthModal(false);
+      } else {
+        if (!displayName.trim()) {
+          setErrorMsg("Please enter your display name.");
+          setAuthLoading(false);
+          return;
+        }
+
+        // Check if email already exists in user_profiles to prevent duplicates
+        const { data: existingUser, error: checkError } = await supabase
+          .from("user_profiles")
+          .select("id")
+          .eq("email", cleanEmail)
+          .maybeSingle();
+
+        if (checkError) {
+          console.warn("Duplicate email check skipped:", checkError);
+        }
+
+        if (existingUser) {
+          setErrorMsg("This email address is already registered. Please sign in instead.");
+          setAuthLoading(false);
+          return;
+        }
+
+        const { error } = await supabase.auth.signUp({ 
+          email: cleanEmail, 
+          password,
+          options: {
+            emailRedirectTo: window.location.origin,
+            data: {
+              display_name: displayName.trim()
+            }
+          }
+        });
+        if (error) throw error;
+        alert("Verification email sent! Please check your inbox (or spam) to confirm your account and log in.");
+        setAuthMode("login");
+        setDisplayName("");
+        setPassword("");
+      }
+    } catch (err: any) {
+      setErrorMsg(err.message || "An unexpected error occurred connecting to Supabase.");
+    } finally {
+      setAuthLoading(false);
+    }
+  };
+
+  // 1. Loading State
+  if (loading) {
+    return (
+      <div className="flex h-screen w-screen bg-[#082326] items-center justify-center text-white relative overflow-hidden canvas-bg">
+        <div className="flex flex-col items-center gap-3.5 z-10">
+          <Loader2 size={38} className="text-primary animate-spin" />
+          <span className="text-xs font-black uppercase tracking-widest text-white/55">Initializing Workspace...</span>
+        </div>
+      </div>
+    );
+  }
+
+  // 2. Auth Gate / Professional Landing Page
+  if (!user) {
+    return (
+      <div className="min-h-screen w-screen bg-[#082326] text-white relative overflow-x-hidden font-sans canvas-bg flex flex-col justify-between">
+        {/* Decorative Grid Lines */}
+        <div className="absolute inset-0 bg-[linear-gradient(to_right,rgba(255,255,255,0.025)_1px,transparent_1px),linear-gradient(to_bottom,rgba(255,255,255,0.025)_1px,transparent_1px)] bg-[size:35px_35px] pointer-events-none" />
+        
+        {/* Accent Glow Spots */}
+        <div className="absolute top-1/4 left-1/3 -translate-x-1/2 -translate-y-1/2 w-[500px] h-[500px] bg-primary/10 rounded-full blur-[140px] pointer-events-none" />
+        <div className="absolute bottom-1/4 right-1/3 translate-x-1/2 translate-y-1/2 w-[500px] h-[500px] bg-purple-500/10 rounded-full blur-[140px] pointer-events-none" />
+
+        {/* 1. Header Navigation */}
+        <header className="w-full max-w-7xl mx-auto px-6 py-6 flex items-center justify-between z-10 relative">
+          <div className="flex items-center gap-2">
+            <div className="h-9 w-9 rounded-xl bg-primary/10 border border-primary/20 flex items-center justify-center text-primary shadow-lg shadow-primary/5">
+              <Bot size={18} className="animate-pulse" />
+            </div>
+            <span className="text-lg font-black tracking-tight uppercase">DECS.DO</span>
+          </div>
+
+          <div className="flex items-center gap-4">
+            <button 
+              onClick={() => {
+                setAuthMode("login");
+                setShowAuthModal(true);
+                setErrorMsg("");
+              }}
+              className="text-xs font-bold hover:text-primary transition-colors cursor-pointer"
+            >
+              Sign In
+            </button>
+            <button 
+              onClick={() => {
+                setAuthMode("register");
+                setShowAuthModal(true);
+                setErrorMsg("");
+              }}
+              className="px-4 py-2 bg-primary hover:bg-primary/95 text-primary-foreground text-xs font-black uppercase tracking-wider rounded-xl transition-all shadow-md shadow-primary/10 cursor-pointer"
+            >
+              Get Started
+            </button>
+          </div>
+        </header>
+
+        {/* 2. Hero Section */}
+        <main className="w-full max-w-7xl mx-auto px-6 py-12 flex-1 flex flex-col justify-center items-center text-center z-10 relative">
+          <div className="inline-flex items-center gap-2 px-3 py-1 bg-white/5 border border-white/10 rounded-full text-[10px] font-black uppercase tracking-widest text-primary/80 mb-6 animate-fade-in">
+            <Sparkles size={11} /> Next-Gen AI Workspace
+          </div>
+
+          <h1 className="text-4xl md:text-6xl font-black tracking-tight text-white uppercase max-w-3xl leading-tight bg-gradient-to-b from-white via-white to-white/70 bg-clip-text text-transparent">
+            The Intelligent Canvas for Focused Minds
+          </h1>
+          
+          <p className="text-sm md:text-base text-white/50 max-w-xl mt-6 leading-relaxed">
+            A secure, zoomable cockpit combining automated AI orchestration, reactive Pomodoro timers, dynamic todo boards, and ambient soundscapes. Keep your focus locked.
+          </p>
+
+          <div className="flex flex-col sm:flex-row gap-4 mt-10">
+            <button 
+              onClick={() => {
+                setAuthMode("login");
+                setShowAuthModal(true);
+                setErrorMsg("");
+              }}
+              className="px-8 py-3.5 bg-primary hover:bg-primary/95 text-primary-foreground text-xs font-black uppercase tracking-widest rounded-xl transition-all shadow-lg shadow-primary/15 flex items-center gap-2 cursor-pointer group"
+            >
+              <span>Launch Workspace</span>
+              <ArrowRight size={13} className="group-hover:translate-x-1 transition-transform" />
+            </button>
+            
+            <a 
+              href="#features" 
+              className="px-8 py-3.5 bg-white/5 border border-white/10 hover:border-white/20 text-xs font-bold uppercase tracking-wider rounded-xl transition-all flex items-center justify-center cursor-pointer"
+            >
+              Explore Features
+            </a>
+          </div>
+
+          {/* Interactive Workspace Preview Simulation */}
+          <div className="mt-16 w-full max-w-4xl rounded-2xl border border-white/10 bg-black/30 backdrop-blur-sm p-3 shadow-2xl relative">
+            <div className="absolute inset-0 bg-gradient-to-t from-[#082326] via-transparent to-transparent opacity-80 pointer-events-none rounded-2xl" />
+            
+            {/* Header controls bar */}
+            <div className="flex items-center justify-between border-b border-white/5 pb-2.5 mb-3 px-1.5">
+              <div className="flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-full bg-red-500/40" />
+                <span className="w-2.5 h-2.5 rounded-full bg-yellow-500/40" />
+                <span className="w-2.5 h-2.5 rounded-full bg-green-500/40" />
+              </div>
+              <span className="text-[10px] font-bold text-white/30 uppercase tracking-widest">decs.do/workspace</span>
+              <span className="w-4 h-4" />
+            </div>
+
+            {/* Mock Widgets Grid */}
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-left">
+              {/* Pomodoro Mock Widget */}
+              <div className="bg-white/5 border border-white/5 rounded-xl p-4 flex flex-col justify-between h-40">
+                <div className="flex items-center justify-between">
+                  <span className="text-[10px] font-black uppercase tracking-widest text-primary">Focus Timer</span>
+                  <Flame size={12} className="text-orange-500" />
+                </div>
+                <div className="text-3xl font-black text-center text-white/95 my-2">25:00</div>
+                <div className="w-full bg-white/10 h-1 rounded-full overflow-hidden">
+                  <div className="bg-primary h-full w-2/3" />
+                </div>
+              </div>
+
+              {/* Tasks Mock Widget */}
+              <div className="bg-white/5 border border-white/5 rounded-xl p-4 flex flex-col justify-between h-40">
+                <div className="flex items-center justify-between">
+                  <span className="text-[10px] font-black uppercase tracking-widest text-primary">Todo Matrix</span>
+                  <LayoutGrid size={12} className="text-white/40" />
+                </div>
+                <div className="flex flex-col gap-1.5 my-2">
+                  <div className="flex items-center gap-2 text-[11px] text-white/80">
+                    <span className="w-1.5 h-1.5 rounded-full bg-primary" />
+                    <span className="truncate">Design workspace layout</span>
+                  </div>
+                  <div className="flex items-center gap-2 text-[11px] text-white/80 opacity-50 line-through">
+                    <span className="w-1.5 h-1.5 rounded-full bg-white/20" />
+                    <span className="truncate">Submit quarterly reports</span>
+                  </div>
+                </div>
+              </div>
+
+              {/* AI Chat Mock Widget */}
+              <div className="bg-white/5 border border-white/5 rounded-xl p-4 flex flex-col justify-between h-40">
+                <div className="flex items-center justify-between">
+                  <span className="text-[10px] font-black uppercase tracking-widest text-primary">Workspace Agent</span>
+                  <Bot size={12} className="text-purple-500 animate-bounce" />
+                </div>
+                <div className="bg-white/5 p-2 rounded-lg text-[10px] text-white/70 italic mt-2">
+                  "I've linked your new task to the Focus Timer. Let's start focusing."
+                </div>
+              </div>
+            </div>
+          </div>
+        </main>
+
+        {/* 3. Features Section */}
+        <section id="features" className="w-full max-w-7xl mx-auto px-6 py-20 z-10 relative border-t border-white/5">
+          <div className="text-center mb-16">
+            <h2 className="text-2xl font-black uppercase tracking-widest text-white/90">Engineered for Deep Flow</h2>
+            <p className="text-xs text-white/40 uppercase tracking-widest mt-1">A curated collection of modular productivity tooling</p>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+            {/* Feature 1 */}
+            <div className="bg-white/5 border border-white/5 p-6 rounded-2xl flex flex-col gap-3 hover:border-white/10 hover:bg-white/10 transition-all duration-300">
+              <div className="h-10 w-10 rounded-xl bg-primary/10 border border-primary/20 flex items-center justify-center text-primary mb-2">
+                <LayoutGrid size={18} />
+              </div>
+              <h3 className="text-sm font-black uppercase tracking-wider text-white">Infinite Canvas</h3>
+              <p className="text-[11px] text-white/40 leading-relaxed font-semibold">
+                An open dashboard to drag, pan, zoom, and organize modular widgets according to your personal workspace preferences.
+              </p>
+            </div>
+
+            {/* Feature 2 */}
+            <div className="bg-white/5 border border-white/5 p-6 rounded-2xl flex flex-col gap-3 hover:border-white/10 hover:bg-white/10 transition-all duration-300">
+              <div className="h-10 w-10 rounded-xl bg-orange-500/10 border border-orange-500/20 flex items-center justify-center text-orange-500 mb-2">
+                <Flame size={18} />
+              </div>
+              <h3 className="text-sm font-black uppercase tracking-wider text-white">Reactive Timer</h3>
+              <p className="text-[11px] text-white/40 leading-relaxed font-semibold">
+                A dynamic Pomodoro focus module tied directly to your active tasks, recording completed minutes and building daily streaks.
+              </p>
+            </div>
+
+            {/* Feature 3 */}
+            <div className="bg-white/5 border border-white/5 p-6 rounded-2xl flex flex-col gap-3 hover:border-white/10 hover:bg-white/10 transition-all duration-300">
+              <div className="h-10 w-10 rounded-xl bg-purple-500/10 border border-purple-500/20 flex items-center justify-center text-purple-500 mb-2">
+                <Bot size={18} />
+              </div>
+              <h3 className="text-sm font-black uppercase tracking-wider text-white">AI Workspace Agent</h3>
+              <p className="text-[11px] text-white/40 leading-relaxed font-semibold">
+                An embedded assistant that accepts natural commands to organize lists, resize widgets, and coordinate your focus timers.
+              </p>
+            </div>
+
+            {/* Feature 4 */}
+            <div className="bg-white/5 border border-white/5 p-6 rounded-2xl flex flex-col gap-3 hover:border-white/10 hover:bg-white/10 transition-all duration-300">
+              <div className="h-10 w-10 rounded-xl bg-blue-500/10 border border-blue-500/20 flex items-center justify-center text-blue-500 mb-2">
+                <Music size={18} />
+              </div>
+              <h3 className="text-sm font-black uppercase tracking-wider text-white">Ambient Player</h3>
+              <p className="text-[11px] text-white/40 leading-relaxed font-semibold">
+                Integrated sound streams providing rich, high-quality audio channels including lofi beats, cafe atmosphere, and white noise.
+              </p>
+            </div>
+          </div>
+        </section>
+
+        {/* 4. Footer */}
+        <footer className="w-full border-t border-white/5 py-8 text-center text-[10px] text-white/30 uppercase font-bold tracking-widest z-10 relative">
+          © {new Date().getFullYear()} DECS.DO. All rights secured via Supabase cloud database.
+        </footer>
+
+        {/* 5. Authentication Overlay Modal */}
+        {showAuthModal && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center px-4 bg-black/40 backdrop-blur-md">
+            {/* Modal Container */}
+            <div className="bg-[#0b2b2f] border border-white/10 shadow-2xl p-8 rounded-3xl w-full max-w-md flex flex-col gap-6 relative animate-scale-up">
+              
+              {/* Close Button */}
+              <button 
+                onClick={() => setShowAuthModal(false)}
+                className="absolute top-5 right-5 h-8 w-8 rounded-full bg-white/5 hover:bg-white/10 flex items-center justify-center cursor-pointer transition-colors border border-white/5"
+                title="Close"
+              >
+                <X size={14} className="text-white/70" />
+              </button>
+
+              <div className="flex flex-col gap-1 border-b border-white/5 pb-4 pr-6">
+                <h2 className="text-lg font-black uppercase tracking-wider text-white/95">
+                  {authMode === "login" ? "Sign In" : "Create Account"}
+                </h2>
+                <div className="flex items-center gap-1.5 text-[11px] text-white/40 font-semibold">
+                  <span>{authMode === "login" ? "New user?" : "Have an account?"}</span>
+                  <button 
+                    onClick={() => {
+                      setAuthMode(authMode === "login" ? "register" : "login");
+                      setErrorMsg("");
+                    }}
+                    className="text-primary hover:underline cursor-pointer font-bold"
+                  >
+                    {authMode === "login" ? "Register instead" : "Sign in here"}
+                  </button>
+                </div>
+              </div>
+
+              {errorMsg && (
+                <div className="bg-red-500/10 border border-red-500/20 text-red-400 p-3.5 rounded-xl text-[11px] font-semibold leading-relaxed max-h-24 overflow-y-auto">
+                  {errorMsg}
+                </div>
+              )}
+
+              <form onSubmit={handleAuthSubmit} className="flex flex-col gap-4">
+                {/* Full Name field (Register only) */}
+                {authMode === "register" && (
+                  <div className="flex flex-col gap-1.5 animate-fade-in">
+                    <label className="text-[10px] font-black text-white/40 uppercase tracking-widest pl-1">Full Name / Display Name</label>
+                    <div className="relative flex items-center">
+                      <UserIcon size={13} className="absolute left-3 text-white/30" />
+                      <input
+                        type="text"
+                        required
+                        value={displayName}
+                        onChange={(e) => setDisplayName(e.target.value)}
+                        placeholder="John Doe"
+                        className="w-full bg-black/25 border border-white/10 pl-9 pr-3 py-2.5 rounded-xl text-xs outline-none focus:border-primary/50 text-white placeholder-white/20 transition-all font-semibold"
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {/* Email field */}
+                <div className="flex flex-col gap-1.5">
+                  <label className="text-[10px] font-black text-white/40 uppercase tracking-widest pl-1">Email Address</label>
+                  <div className="relative flex items-center">
+                    <Mail size={13} className="absolute left-3 text-white/30" />
+                    <input
+                      type="email"
+                      required
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      placeholder="name@example.com"
+                      className="w-full bg-black/25 border border-white/10 pl-9 pr-3 py-2.5 rounded-xl text-xs outline-none focus:border-primary/50 text-white placeholder-white/20 transition-all font-semibold"
+                    />
+                  </div>
+                </div>
+
+                {/* Password field */}
+                <div className="flex flex-col gap-1.5">
+                  <label className="text-[10px] font-black text-white/40 uppercase tracking-widest pl-1">Password</label>
+                  <div className="relative flex items-center">
+                    <KeyRound size={13} className="absolute left-3 text-white/30" />
+                    <input
+                      type={showPassword ? "text" : "password"}
+                      required
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      placeholder="••••••••"
+                      className="w-full bg-black/25 border border-white/10 pl-9 pr-10 py-2.5 rounded-xl text-xs outline-none focus:border-primary/50 text-white placeholder-white/20 transition-all font-semibold"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword(!showPassword)}
+                      className="absolute right-3 text-white/30 hover:text-white/50 cursor-pointer"
+                    >
+                      {showPassword ? <EyeOff size={13} /> : <Eye size={13} />}
+                    </button>
+                  </div>
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={authLoading}
+                  className="w-full py-3.5 bg-primary text-primary-foreground font-black text-xs uppercase tracking-widest rounded-xl hover:bg-primary/95 transition-colors mt-2 shadow-lg shadow-primary/10 flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+                >
+                  {authLoading ? (
+                    <>
+                      <Loader2 size={13} className="animate-spin" />
+                      <span>Processing...</span>
+                    </>
+                  ) : (
+                    <span>{authMode === "login" ? "Access Workspace" : "Create Workspace"}</span>
+                  )}
+                </button>
+              </form>
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  // 3. Workspace (Authenticated State)
   return (
     <div className="flex h-screen w-screen bg-background text-white overflow-hidden font-sans theme-transition relative">
       {/* 1. Combined Collapsable Customizer Sidebar (z-40) */}

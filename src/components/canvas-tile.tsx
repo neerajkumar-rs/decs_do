@@ -185,7 +185,7 @@ export function CanvasTile({
   onDeleteTodoTask,
   onDeleteAllTodoTasks,
 }: CanvasTileProps) {
-  const currentSize = "medium";
+  const currentSize = "medium" as string;
   
   const [newTodoText, setNewTodoText] = useState("");
   const [isMounted, setIsMounted] = useState(false);
@@ -227,8 +227,41 @@ export function CanvasTile({
         setAnimationType(type);
       }
     };
+
+    const reloadMediaSettings = () => {
+      const stored = localStorage.getItem("decdo-media-settings");
+      if (stored) {
+        try {
+          const parsed = JSON.parse(stored);
+          if (typeof parsed.selectedPlaylistIdx === "number") setSelectedPlaylistIdx(parsed.selectedPlaylistIdx);
+          if (typeof parsed.currentTrackIdx === "number") setCurrentTrackIdx(parsed.currentTrackIdx);
+          if (typeof parsed.mediaVolume === "number") setMediaVolume(parsed.mediaVolume);
+          if (typeof parsed.isMuted === "boolean") setIsMuted(parsed.isMuted);
+        } catch (e) {}
+      }
+    };
+
+    const reloadTodoSettings = () => {
+      const stored = localStorage.getItem("decdo-todo-settings");
+      if (stored) {
+        try {
+          const parsed = JSON.parse(stored);
+          if (parsed.todoView === "list" || parsed.todoView === "matrix") {
+            setTodoView(parsed.todoView);
+          }
+        } catch (e) {}
+      }
+    };
+
     window.addEventListener("decdo-pomo-animation-change", handleAnimChange);
-    return () => window.removeEventListener("decdo-pomo-animation-change", handleAnimChange);
+    window.addEventListener("decdo-media-settings-reloaded", reloadMediaSettings);
+    window.addEventListener("decdo-todo-settings-reloaded", reloadTodoSettings);
+
+    return () => {
+      window.removeEventListener("decdo-pomo-animation-change", handleAnimChange);
+      window.removeEventListener("decdo-media-settings-reloaded", reloadMediaSettings);
+      window.removeEventListener("decdo-todo-settings-reloaded", reloadTodoSettings);
+    };
   }, []);
   const [isDraggingLocal, setIsDraggingLocal] = useState(false);
 
@@ -239,6 +272,54 @@ export function CanvasTile({
   const [mediaTime, setMediaTime] = useState(0);
   const [mediaVolume, setMediaVolume] = useState(0.7);
   const [isMuted, setIsMuted] = useState(false);
+
+  // Sync Media Player settings from localStorage on mount
+  useEffect(() => {
+    if (type !== "media" || !isMounted) return;
+    const stored = localStorage.getItem("decdo-media-settings");
+    if (stored) {
+      try {
+        const parsed = JSON.parse(stored);
+        if (typeof parsed.selectedPlaylistIdx === "number") setSelectedPlaylistIdx(parsed.selectedPlaylistIdx);
+        if (typeof parsed.currentTrackIdx === "number") setCurrentTrackIdx(parsed.currentTrackIdx);
+        if (typeof parsed.mediaVolume === "number") setMediaVolume(parsed.mediaVolume);
+        if (typeof parsed.isMuted === "boolean") setIsMuted(parsed.isMuted);
+      } catch (e) {}
+    }
+  }, [type, isMounted]);
+
+  // Sync Media Player settings back to localStorage and notify parent
+  useEffect(() => {
+    if (type !== "media" || !isMounted) return;
+    localStorage.setItem("decdo-media-settings", JSON.stringify({
+      selectedPlaylistIdx,
+      currentTrackIdx,
+      mediaVolume,
+      isMuted
+    }));
+    window.dispatchEvent(new Event("decdo-media-settings-changed"));
+  }, [selectedPlaylistIdx, currentTrackIdx, mediaVolume, isMuted, type, isMounted]);
+
+  // Sync TodoView from localStorage on mount
+  useEffect(() => {
+    if (type !== "todo" || !isMounted) return;
+    const stored = localStorage.getItem("decdo-todo-settings");
+    if (stored) {
+      try {
+        const parsed = JSON.parse(stored);
+        if (parsed.todoView === "list" || parsed.todoView === "matrix") {
+          setTodoView(parsed.todoView);
+        }
+      } catch (e) {}
+    }
+  }, [type, isMounted]);
+
+  // Sync TodoView back to localStorage and notify parent
+  useEffect(() => {
+    if (type !== "todo" || !isMounted) return;
+    localStorage.setItem("decdo-todo-settings", JSON.stringify({ todoView }));
+    window.dispatchEvent(new Event("decdo-todo-settings-changed"));
+  }, [todoView, type, isMounted]);
   
   const audioRef = useRef<HTMLAudioElement | null>(null);
 
@@ -531,6 +612,13 @@ export function CanvasTile({
                     onClick={() => {
                       setAnimationType(t);
                       localStorage.setItem("decdo-pomo-animation", t);
+                      try {
+                        const stored = localStorage.getItem("decdo-pomo-settings");
+                        const parsed = stored ? JSON.parse(stored) : {};
+                        parsed.animationType = t;
+                        localStorage.setItem("decdo-pomo-settings", JSON.stringify(parsed));
+                        window.dispatchEvent(new Event("decdo-pomo-settings-changed"));
+                      } catch (e) {}
                     }}
                     className={`py-1 text-[9px] font-bold rounded cursor-pointer transition-colors capitalize ${
                       animationType === t 
@@ -555,6 +643,16 @@ export function CanvasTile({
                 autoStartBreaks,
                 autoStartFocus
               );
+              localStorage.setItem("decdo-pomo-settings", JSON.stringify({
+                focusDuration: focusMins * 60,
+                breakDuration: breakMins * 60,
+                longBreakDuration: longBreakMins * 60,
+                longBreakInterval,
+                autoStartBreaks,
+                autoStartFocus,
+                animationType
+              }));
+              window.dispatchEvent(new Event("decdo-pomo-settings-changed"));
               setShowPomoSettings(false);
             }}
             className="w-full py-2 bg-primary text-primary-foreground text-xs font-bold rounded-xl cursor-pointer hover:bg-primary/95 transition-colors mt-2 flex-shrink-0"
