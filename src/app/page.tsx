@@ -18,10 +18,11 @@ export default function Home() {
   // Authentication State
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
+  const [isResettingPassword, setIsResettingPassword] = useState(false);
   
   // Auth Form State
   const [showAuthModal, setShowAuthModal] = useState(false);
-  const [authMode, setAuthMode] = useState<"login" | "register">("login");
+  const [authMode, setAuthMode] = useState<"login" | "register" | "forgot" | "reset">("login");
   const [displayName, setDisplayName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -37,8 +38,14 @@ export default function Home() {
     });
 
     // Listen for auth state transitions
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
-      setUser(session?.user ?? null);
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
+      if (event === "PASSWORD_RECOVERY") {
+        setIsResettingPassword(true);
+        setAuthMode("reset");
+        setShowAuthModal(true);
+      } else {
+        setUser(session?.user ?? null);
+      }
       setLoading(false);
     });
 
@@ -77,7 +84,7 @@ export default function Home() {
         const { error } = await supabase.auth.signInWithPassword({ email: cleanEmail, password });
         if (error) throw error;
         setShowAuthModal(false);
-      } else {
+      } else if (authMode === "register") {
         if (!displayName.trim()) {
           setErrorMsg("Please enter your display name.");
           setAuthLoading(false);
@@ -116,6 +123,52 @@ export default function Home() {
         setAuthMode("login");
         setDisplayName("");
         setPassword("");
+      } else if (authMode === "forgot") {
+        // Check if email already exists in user_profiles
+        const { data: existingUser, error: checkError } = await supabase
+          .from("user_profiles")
+          .select("id")
+          .eq("email", cleanEmail)
+          .maybeSingle();
+
+        if (checkError) {
+          console.warn("Email verification check failed:", checkError);
+        }
+
+        if (!existingUser) {
+          setErrorMsg("This email address is not registered in our database.");
+          setAuthLoading(false);
+          return;
+        }
+
+        const { error } = await supabase.auth.resetPasswordForEmail(cleanEmail, {
+          redirectTo: window.location.origin,
+        });
+
+        if (error) throw error;
+
+        alert("Password reset email sent! Please check your inbox (or spam) to reset your password.");
+        setAuthMode("login");
+        setEmail("");
+      } else if (authMode === "reset") {
+        if (password.length < 6) {
+          setErrorMsg("Password must be at least 6 characters long.");
+          setAuthLoading(false);
+          return;
+        }
+
+        const { error } = await supabase.auth.updateUser({
+          password: password,
+        });
+
+        if (error) throw error;
+
+        alert("Password updated successfully! You can now log in with your new password.");
+        await supabase.auth.signOut();
+        setIsResettingPassword(false);
+        setAuthMode("login");
+        setPassword("");
+        setShowAuthModal(false);
       }
     } catch (err: any) {
       setErrorMsg(err.message || "An unexpected error occurred connecting to Supabase.");
@@ -137,7 +190,7 @@ export default function Home() {
   }
 
   // 2. Auth Gate / Professional Landing Page
-  if (!user) {
+  if (!user || isResettingPassword) {
     return (
       <div className="min-h-screen w-screen bg-[#082326] text-white relative overflow-x-hidden font-sans canvas-bg flex flex-col justify-between">
         {/* Decorative Grid Lines */}
@@ -352,19 +405,40 @@ export default function Home() {
 
               <div className="flex flex-col gap-1 border-b border-white/5 pb-4 pr-6">
                 <h2 className="text-lg font-black uppercase tracking-wider text-white/95">
-                  {authMode === "login" ? "Sign In" : "Create Account"}
+                  {authMode === "login" && "Sign In"}
+                  {authMode === "register" && "Create Account"}
+                  {authMode === "forgot" && "Reset Password"}
+                  {authMode === "reset" && "Update Password"}
                 </h2>
                 <div className="flex items-center gap-1.5 text-[11px] text-white/40 font-semibold">
-                  <span>{authMode === "login" ? "New user?" : "Have an account?"}</span>
-                  <button 
-                    onClick={() => {
-                      setAuthMode(authMode === "login" ? "register" : "login");
-                      setErrorMsg("");
-                    }}
-                    className="text-primary hover:underline cursor-pointer font-bold"
-                  >
-                    {authMode === "login" ? "Register instead" : "Sign in here"}
-                  </button>
+                  {authMode === "forgot" ? (
+                    <button 
+                      type="button"
+                      onClick={() => {
+                        setAuthMode("login");
+                        setErrorMsg("");
+                      }}
+                      className="text-primary hover:underline cursor-pointer font-bold"
+                    >
+                      Back to Sign In
+                    </button>
+                  ) : authMode === "reset" ? (
+                    <span>Provide your new credentials.</span>
+                  ) : (
+                    <>
+                      <span>{authMode === "login" ? "New user?" : "Have an account?"}</span>
+                      <button 
+                        type="button"
+                        onClick={() => {
+                          setAuthMode(authMode === "login" ? "register" : "login");
+                          setErrorMsg("");
+                        }}
+                        className="text-primary hover:underline cursor-pointer font-bold"
+                      >
+                        {authMode === "login" ? "Register instead" : "Sign in here"}
+                      </button>
+                    </>
+                  )}
                 </div>
               </div>
 
@@ -394,43 +468,86 @@ export default function Home() {
                 )}
 
                 {/* Email field */}
-                <div className="flex flex-col gap-1.5">
-                  <label className="text-[10px] font-black text-white/40 uppercase tracking-widest pl-1">Email Address</label>
-                  <div className="relative flex items-center">
-                    <Mail size={13} className="absolute left-3 text-white/30" />
-                    <input
-                      type="email"
-                      required
-                      value={email}
-                      onChange={(e) => setEmail(e.target.value)}
-                      placeholder="name@example.com"
-                      className="w-full bg-black/25 border border-white/10 pl-9 pr-3 py-2.5 rounded-xl text-xs outline-none focus:border-primary/50 text-white placeholder-white/20 transition-all font-semibold"
-                    />
+                {authMode !== "reset" && (
+                  <div className="flex flex-col gap-1.5">
+                    <label className="text-[10px] font-black text-white/40 uppercase tracking-widest pl-1">Email Address</label>
+                    <div className="relative flex items-center">
+                      <Mail size={13} className="absolute left-3 text-white/30" />
+                      <input
+                        type="email"
+                        required
+                        value={email}
+                        onChange={(e) => setEmail(e.target.value)}
+                        placeholder="name@example.com"
+                        className="w-full bg-black/25 border border-white/10 pl-9 pr-3 py-2.5 rounded-xl text-xs outline-none focus:border-primary/50 text-white placeholder-white/20 transition-all font-semibold"
+                      />
+                    </div>
                   </div>
-                </div>
+                )}
 
                 {/* Password field */}
-                <div className="flex flex-col gap-1.5">
-                  <label className="text-[10px] font-black text-white/40 uppercase tracking-widest pl-1">Password</label>
-                  <div className="relative flex items-center">
-                    <KeyRound size={13} className="absolute left-3 text-white/30" />
-                    <input
-                      type={showPassword ? "text" : "password"}
-                      required
-                      value={password}
-                      onChange={(e) => setPassword(e.target.value)}
-                      placeholder="••••••••"
-                      className="w-full bg-black/25 border border-white/10 pl-9 pr-10 py-2.5 rounded-xl text-xs outline-none focus:border-primary/50 text-white placeholder-white/20 transition-all font-semibold"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowPassword(!showPassword)}
-                      className="absolute right-3 text-white/30 hover:text-white/50 cursor-pointer"
-                    >
-                      {showPassword ? <EyeOff size={13} /> : <Eye size={13} />}
-                    </button>
+                {(authMode === "login" || authMode === "register") && (
+                  <div className="flex flex-col gap-1.5">
+                    <div className="flex justify-between items-center pl-1 pr-1">
+                      <label className="text-[10px] font-black text-white/40 uppercase tracking-widest">Password</label>
+                      {authMode === "login" && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setAuthMode("forgot");
+                            setErrorMsg("");
+                          }}
+                          className="text-[10px] font-bold text-primary hover:underline cursor-pointer"
+                        >
+                          Forgot Password?
+                        </button>
+                      )}
+                    </div>
+                    <div className="relative flex items-center">
+                      <KeyRound size={13} className="absolute left-3 text-white/30" />
+                      <input
+                        type={showPassword ? "text" : "password"}
+                        required
+                        value={password}
+                        onChange={(e) => setPassword(e.target.value)}
+                        placeholder="••••••••"
+                        className="w-full bg-black/25 border border-white/10 pl-9 pr-10 py-2.5 rounded-xl text-xs outline-none focus:border-primary/50 text-white placeholder-white/20 transition-all font-semibold"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowPassword(!showPassword)}
+                        className="absolute right-3 text-white/30 hover:text-white/50 cursor-pointer"
+                      >
+                        {showPassword ? <EyeOff size={13} /> : <Eye size={13} />}
+                      </button>
+                    </div>
                   </div>
-                </div>
+                )}
+
+                {/* New Password field (Reset only) */}
+                {authMode === "reset" && (
+                  <div className="flex flex-col gap-1.5 animate-fade-in">
+                    <label className="text-[10px] font-black text-white/40 uppercase tracking-widest pl-1">New Password</label>
+                    <div className="relative flex items-center">
+                      <KeyRound size={13} className="absolute left-3 text-white/30" />
+                      <input
+                        type={showPassword ? "text" : "password"}
+                        required
+                        value={password}
+                        onChange={(e) => setPassword(e.target.value)}
+                        placeholder="••••••••"
+                        className="w-full bg-black/25 border border-white/10 pl-9 pr-10 py-2.5 rounded-xl text-xs outline-none focus:border-primary/50 text-white placeholder-white/20 transition-all font-semibold"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowPassword(!showPassword)}
+                        className="absolute right-3 text-white/30 hover:text-white/50 cursor-pointer"
+                      >
+                        {showPassword ? <EyeOff size={13} /> : <Eye size={13} />}
+                      </button>
+                    </div>
+                  </div>
+                )}
 
                 <button
                   type="submit"
@@ -443,7 +560,12 @@ export default function Home() {
                       <span>Processing...</span>
                     </>
                   ) : (
-                    <span>{authMode === "login" ? "Access Workspace" : "Create Workspace"}</span>
+                    <span>
+                      {authMode === "login" && "Access Workspace"}
+                      {authMode === "register" && "Create Workspace"}
+                      {authMode === "forgot" && "Send Reset Link"}
+                      {authMode === "reset" && "Update Password"}
+                    </span>
                   )}
                 </button>
               </form>

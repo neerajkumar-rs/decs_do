@@ -419,11 +419,20 @@ export function SettingsDrawer({ isOpen, onToggle }: SettingsDrawerProps) {
                       </button>
                     </div>
                     <input
-                      type={showGeminiKey ? "text" : "password"}
+                      type="text"
+                      name="gemini-api-key"
+                      id="gemini-api-key"
+                      autoComplete="off"
+                      data-lpignore="true"
+                      data-1p-ignore="true"
+                      data-bitwarden-ignore="true"
                       value={geminiKey}
                       onChange={(e) => handleGeminiKeyChange(e.target.value)}
                       placeholder="AI_KEY..."
                       className="w-full bg-white/5 border border-white/10 px-3 py-1.5 rounded-lg text-xs outline-none focus:border-primary/50 text-white placeholder-white/20"
+                      style={{
+                        WebkitTextSecurity: showGeminiKey ? "none" : "disc"
+                      } as any}
                     />
                   </div>
                 </div>
