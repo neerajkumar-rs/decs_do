@@ -8,7 +8,7 @@ import { supabase } from "@/lib/supabase";
 import { User } from "@supabase/supabase-js";
 import { 
   Flame, Sparkles, Loader2, KeyRound, Mail, Eye, EyeOff, Bot, 
-  ArrowRight, ShieldCheck, Zap, LayoutGrid, Music, HelpCircle, X, User as UserIcon
+  ArrowRight, LayoutGrid, Music, X, User as UserIcon
 } from "lucide-react";
 
 export default function Home() {
@@ -29,13 +29,40 @@ export default function Home() {
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");
+  const [successMsg, setSuccessMsg] = useState("");
   const [authLoading, setAuthLoading] = useState(false);
+
+  const resetFormState = () => {
+    setEmail("");
+    setPassword("");
+    setDisplayName("");
+    setErrorMsg("");
+    setSuccessMsg("");
+    setShowPassword(false);
+  };
 
   useEffect(() => {
     // Check URL hash for invitation or recovery indicators
     const hash = typeof window !== "undefined" ? window.location.hash : "";
     const isInvite = hash.includes("type=invite");
     const isRecovery = hash.includes("type=recovery");
+    // Use a ref so the auth listener closure can see updates after setup completes
+    const inviteActiveRef = { current: isInvite };
+
+    const ensureUserProfile = async (activeUser: User) => {
+      try {
+        await supabase
+          .from("user_profiles")
+          .upsert({
+            id: activeUser.id,
+            email: activeUser.email,
+            display_name: activeUser.user_metadata?.display_name || "",
+            updated_at: new Date().toISOString()
+          }, { onConflict: "id", ignoreDuplicates: true });
+      } catch (e) {
+        console.warn("Failed to ensure user profile:", e);
+      }
+    };
 
     // Check active session
     supabase.auth.getSession().then(({ data: { session } }) => {
@@ -49,6 +76,9 @@ export default function Home() {
         setShowAuthModal(true);
       } else {
         setUser(session?.user ?? null);
+        if (session?.user) {
+          ensureUserProfile(session.user);
+        }
       }
       setLoading(false);
     });
@@ -59,14 +89,20 @@ export default function Home() {
         setIsResettingPassword(true);
         setAuthMode("reset");
         setShowAuthModal(true);
-      } else if (isInvite && session?.user) {
+      } else if (inviteActiveRef.current && session?.user) {
+        // Only trigger invite setup once — clear the ref so subsequent auth
+        // events from updateUser() don't re-trigger the invite form
+        inviteActiveRef.current = false;
         setIsSettingUpInvite(true);
         setAuthMode("setup_invite");
         setShowAuthModal(true);
       } else {
         setUser(session?.user ?? null);
+        // Only create/sync profile on actual sign-in, not on token refresh etc.
+        if (event === "SIGNED_IN" && session?.user) {
+          ensureUserProfile(session.user);
+        }
       }
-      setLoading(false);
     });
 
     return () => subscription.unsubscribe();
@@ -111,23 +147,6 @@ export default function Home() {
           return;
         }
 
-        // Check if email already exists in user_profiles to prevent duplicates
-        const { data: existingUser, error: checkError } = await supabase
-          .from("user_profiles")
-          .select("id")
-          .eq("email", cleanEmail)
-          .maybeSingle();
-
-        if (checkError) {
-          console.warn("Duplicate email check skipped:", checkError);
-        }
-
-        if (existingUser) {
-          setErrorMsg("This email address is already registered. Please sign in instead.");
-          setAuthLoading(false);
-          return;
-        }
-
         const { error } = await supabase.auth.signUp({ 
           email: cleanEmail, 
           password,
@@ -138,38 +157,40 @@ export default function Home() {
             }
           }
         });
-        if (error) throw error;
-        alert("Verification email sent! Please check your inbox (or spam) to confirm your account and log in.");
-        setAuthMode("login");
-        setDisplayName("");
-        setPassword("");
-      } else if (authMode === "forgot") {
-        // Check if email already exists in user_profiles
-        const { data: existingUser, error: checkError } = await supabase
-          .from("user_profiles")
-          .select("id")
-          .eq("email", cleanEmail)
-          .maybeSingle();
 
-        if (checkError) {
-          console.warn("Email verification check failed:", checkError);
-        }
-
-        if (!existingUser) {
-          setErrorMsg("This email address is not registered in our database.");
+        // Supabase returns a specific error when the email is already registered
+        if (error) {
+          if (error.message.toLowerCase().includes("already registered") || 
+              error.message.toLowerCase().includes("already been registered") ||
+              error.message.toLowerCase().includes("user already exists")) {
+            setErrorMsg("This email is already registered. Please sign in instead.");
+          } else {
+            throw error;
+          }
           setAuthLoading(false);
           return;
         }
 
+        setSuccessMsg("Verification email sent! Check your inbox (or spam folder) to confirm your account.");
+        setTimeout(() => {
+          setAuthMode("login");
+          resetFormState();
+        }, 3000);
+      } else if (authMode === "forgot") {
+        // Always send the reset email (don't reveal if email is registered — security)
         const { error } = await supabase.auth.resetPasswordForEmail(cleanEmail, {
           redirectTo: window.location.origin,
         });
 
         if (error) throw error;
 
-        alert("Password reset email sent! Please check your inbox (or spam) to reset your password.");
-        setAuthMode("login");
-        setEmail("");
+        setSuccessMsg("If your email is registered, you'll receive a password reset link shortly. Check your inbox (or spam).");
+        // Auto-close modal after 3 seconds
+        setTimeout(() => {
+          setShowAuthModal(false);
+          resetFormState();
+          setAuthMode("login");
+        }, 3000);
       } else if (authMode === "reset") {
         if (password.length < 6) {
           setErrorMsg("Password must be at least 6 characters long.");
@@ -183,12 +204,14 @@ export default function Home() {
 
         if (error) throw error;
 
-        alert("Password updated successfully! You can now log in with your new password.");
-        await supabase.auth.signOut();
-        setIsResettingPassword(false);
-        setAuthMode("login");
-        setPassword("");
-        setShowAuthModal(false);
+        setSuccessMsg("Password updated! Signing you out so you can log in with your new password...");
+        setTimeout(async () => {
+          await supabase.auth.signOut();
+          setIsResettingPassword(false);
+          setAuthMode("login");
+          resetFormState();
+          setShowAuthModal(false);
+        }, 2000);
       } else if (authMode === "setup_invite") {
         if (!displayName.trim()) {
           setErrorMsg("Please enter your display name.");
@@ -211,9 +234,12 @@ export default function Home() {
           return;
         }
 
-        // 1. Update user password
+        // 1. Update user password and metadata
         const { error: authError } = await supabase.auth.updateUser({
           password: password,
+          data: {
+            display_name: displayName.trim()
+          }
         });
 
         if (authError) throw authError;
@@ -237,12 +263,14 @@ export default function Home() {
           window.history.replaceState(null, "", window.location.pathname);
         }
 
-        alert("Account setup complete! Welcome to DECS.DO.");
-        setUser(activeUser);
-        setIsSettingUpInvite(false);
-        setDisplayName("");
-        setPassword("");
-        setShowAuthModal(false);
+        setSuccessMsg("Account setup complete! Welcome to DECS.DO 🎉");
+        // Don't manually set user — onAuthStateChange will fire from updateUser()
+        // and set the user cleanly. Just clear invite flags and close.
+        setTimeout(() => {
+          setIsSettingUpInvite(false);
+          resetFormState();
+          setShowAuthModal(false);
+        }, 1500);
       }
     } catch (err: any) {
       setErrorMsg(err.message || "An unexpected error occurred connecting to Supabase.");
@@ -470,7 +498,7 @@ export default function Home() {
               
               {/* Close Button */}
               <button 
-                onClick={() => setShowAuthModal(false)}
+                onClick={() => { setShowAuthModal(false); resetFormState(); }}
                 className="absolute top-5 right-5 h-8 w-8 rounded-full bg-white/5 hover:bg-white/10 flex items-center justify-center cursor-pointer transition-colors border border-white/5"
                 title="Close"
               >
@@ -491,7 +519,7 @@ export default function Home() {
                       type="button"
                       onClick={() => {
                         setAuthMode("login");
-                        setErrorMsg("");
+                        resetFormState();
                       }}
                       className="text-primary hover:underline cursor-pointer font-bold"
                     >
@@ -508,7 +536,7 @@ export default function Home() {
                         type="button"
                         onClick={() => {
                           setAuthMode(authMode === "login" ? "register" : "login");
-                          setErrorMsg("");
+                          resetFormState();
                         }}
                         className="text-primary hover:underline cursor-pointer font-bold"
                       >
@@ -522,6 +550,12 @@ export default function Home() {
               {errorMsg && (
                 <div className="bg-red-500/10 border border-red-500/20 text-red-400 p-3.5 rounded-xl text-[11px] font-semibold leading-relaxed max-h-24 overflow-y-auto">
                   {errorMsg}
+                </div>
+              )}
+
+              {successMsg && (
+                <div className="bg-green-500/10 border border-green-500/20 text-green-400 p-3.5 rounded-xl text-[11px] font-semibold leading-relaxed">
+                  {successMsg}
                 </div>
               )}
 
@@ -563,18 +597,19 @@ export default function Home() {
                 )}
 
                 {/* Password field */}
-                {(authMode === "login" || authMode === "register" || authMode === "setup_invite") && (
-                  <div className="flex flex-col gap-1.5">
+                {/* Password field — shared across all modes that need it */}
+                {authMode !== "forgot" && (
+                  <div className="flex flex-col gap-1.5 animate-fade-in">
                     <div className="flex justify-between items-center pl-1 pr-1">
                       <label className="text-[10px] font-black text-white/40 uppercase tracking-widest">
-                        {authMode === "setup_invite" ? "Choose Password" : "Password"}
+                        {authMode === "setup_invite" ? "Choose Password" : authMode === "reset" ? "New Password" : "Password"}
                       </label>
                       {authMode === "login" && (
                         <button
                           type="button"
                           onClick={() => {
                             setAuthMode("forgot");
-                            setErrorMsg("");
+                            resetFormState();
                           }}
                           className="text-[10px] font-bold text-primary hover:underline cursor-pointer"
                         >
@@ -603,30 +638,6 @@ export default function Home() {
                   </div>
                 )}
 
-                {/* New Password field (Reset only) */}
-                {authMode === "reset" && (
-                  <div className="flex flex-col gap-1.5 animate-fade-in">
-                    <label className="text-[10px] font-black text-white/40 uppercase tracking-widest pl-1">New Password</label>
-                    <div className="relative flex items-center">
-                      <KeyRound size={13} className="absolute left-3 text-white/30" />
-                      <input
-                        type={showPassword ? "text" : "password"}
-                        required
-                        value={password}
-                        onChange={(e) => setPassword(e.target.value)}
-                        placeholder="••••••••"
-                        className="w-full bg-black/25 border border-white/10 pl-9 pr-10 py-2.5 rounded-xl text-xs outline-none focus:border-primary/50 text-white placeholder-white/20 transition-all font-semibold"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setShowPassword(!showPassword)}
-                        className="absolute right-3 text-white/30 hover:text-white/50 cursor-pointer"
-                      >
-                        {showPassword ? <EyeOff size={13} /> : <Eye size={13} />}
-                      </button>
-                    </div>
-                  </div>
-                )}
 
                 <button
                   type="submit"

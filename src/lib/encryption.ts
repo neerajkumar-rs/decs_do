@@ -3,6 +3,11 @@ import crypto from "crypto";
 // Use a 32-byte secret key. In production, this must be set in your Vercel/environment variables.
 const ENCRYPTION_KEY = process.env.API_KEY_ENCRYPTION_SECRET || "decdo-aes-256-gcm-secret-key-32b"; // 32 characters fallback
 
+// Warn loudly if running in production with the fallback key — stored keys would be insecure
+if (process.env.NODE_ENV === "production" && !process.env.API_KEY_ENCRYPTION_SECRET) {
+  console.error("CRITICAL SECURITY WARNING: API_KEY_ENCRYPTION_SECRET is not set in production environment. All stored Gemini API keys are encrypted with an insecure default key. Set this environment variable immediately in your Vercel dashboard.");
+}
+
 function getKey(): Buffer {
   // Derive a 32-byte key from the secret
   return crypto.scryptSync(ENCRYPTION_KEY, "decdo-salt", 32);

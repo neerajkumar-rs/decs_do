@@ -17,10 +17,14 @@ export async function GET(request: Request) {
       .from("user_profiles")
       .select("gemini_key")
       .eq("id", user.id)
-      .single();
+      .maybeSingle();
 
     if (error) {
-      return NextResponse.json({ error: "Profile not found" }, { status: 404 });
+      return NextResponse.json({ error: "Profile lookup failed" }, { status: 500 });
+    }
+
+    if (!data) {
+      return NextResponse.json({ apiKey: "" });
     }
 
     const plainKey = data.gemini_key ? decrypt(data.gemini_key) : "";

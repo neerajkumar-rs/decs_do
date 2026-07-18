@@ -353,7 +353,7 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, {}>((props, ref) => 
       const focusMins = Math.round(pomoState.focusDuration / 60) || 25;
       
       const statsStr = localStorage.getItem("decdo-focus-stats");
-      let stats = { streak: 5, lastActiveDate: "", dailyMinutes: {} as Record<string, number> };
+      let stats = { streak: 0, lastActiveDate: "", dailyMinutes: {} as Record<string, number> };
       
       if (statsStr) {
         try {

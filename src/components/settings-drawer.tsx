@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { Check, PanelLeftClose, PanelLeftOpen, ShieldCheck, Flame, Calendar, Music, LogOut, LogIn, BarChart2 } from "lucide-react";
 import { useTheme, ThemeType, themes } from "@/lib/theme-context";
@@ -22,6 +22,7 @@ export function SettingsDrawer({ isOpen, onToggle }: SettingsDrawerProps) {
   // Gemini API Key configs
   const [geminiKey, setGeminiKey] = useState("");
   const [showGeminiKey, setShowGeminiKey] = useState(false);
+  const geminiSaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     const { data: { subscription } } = supabase.auth.onAuthStateChange(async (_event, session) => {
@@ -63,19 +64,23 @@ export function SettingsDrawer({ isOpen, onToggle }: SettingsDrawerProps) {
 
   const handleGeminiKeyChange = async (val: string) => {
     setGeminiKey(val);
-    try {
-      const { data: { session: currentSession } } = await supabase.auth.getSession();
-      await fetch("/api/key", {
-        method: "POST",
-        headers: { 
-          "Content-Type": "application/json",
-          "Authorization": `Bearer ${currentSession?.access_token || ""}`
-        },
-        body: JSON.stringify({ apiKey: val })
-      });
-    } catch (e) {
-      console.error("Error saving API Key securely:", e);
-    }
+    // Debounce: only save after 800ms of inactivity
+    if (geminiSaveTimer.current) clearTimeout(geminiSaveTimer.current);
+    geminiSaveTimer.current = setTimeout(async () => {
+      try {
+        const { data: { session: currentSession } } = await supabase.auth.getSession();
+        await fetch("/api/key", {
+          method: "POST",
+          headers: { 
+            "Content-Type": "application/json",
+            "Authorization": `Bearer ${currentSession?.access_token || ""}`
+          },
+          body: JSON.stringify({ apiKey: val })
+        });
+      } catch (e) {
+        console.error("Error saving API Key securely:", e);
+      }
+    }, 800);
   };
 
   const handleSignOut = async () => {
@@ -110,9 +115,6 @@ export function SettingsDrawer({ isOpen, onToggle }: SettingsDrawerProps) {
     }
     
     const capitalized = username.charAt(0).toUpperCase() + username.slice(1);
-    if (username.toLowerCase().startsWith("neerajkumar")) {
-      return { name: "Neeraj Kumar", initials: "NK" };
-    }
     return { name: capitalized, initials: username.charAt(0).toUpperCase() };
   };
 
@@ -121,25 +123,18 @@ export function SettingsDrawer({ isOpen, onToggle }: SettingsDrawerProps) {
   const displayName = profile.name;
 
   const [stats, setStats] = useState({
-    streak: 5,
-    focusTimeToday: 150,
-    completedTasks: 8,
-    totalTasks: 10,
-    weeklyStats: [
-      { day: "M", mins: 50 },
-      { day: "T", mins: 80 },
-      { day: "W", mins: 120 },
-      { day: "T", mins: 90 },
-      { day: "F", mins: 150 },
-      { day: "S", mins: 60 },
-      { day: "S", mins: 30 },
-    ]
+    streak: 0,
+    focusTimeToday: 0,
+    completedTasks: 0,
+    totalTasks: 0,
+    weeklyStats: [] as { day: string; mins: number }[]
   });
 
   const loadStats = () => {
+    // Tasks
     const tasksStr = localStorage.getItem("decdo-tasks");
-    let completed = 8;
-    let total = 10;
+    let completed = 0;
+    let total = 0;
     if (tasksStr) {
       try {
         const tasks = JSON.parse(tasksStr);
@@ -150,41 +145,19 @@ export function SettingsDrawer({ isOpen, onToggle }: SettingsDrawerProps) {
       }
     }
 
+    // Focus stats — real data only, never generate fake demo data
     const statsStr = localStorage.getItem("decdo-focus-stats");
-    let focusStats = { streak: 5, lastActiveDate: "", dailyMinutes: {} as Record<string, number> };
-    
-    if (!statsStr) {
-      const todayStr = new Date().toLocaleDateString("en-CA");
-      const yesterday = new Date(); yesterday.setDate(yesterday.getDate() - 1);
-      const yesterdayStr = yesterday.toLocaleDateString("en-CA");
-      
-      const d2 = new Date(); d2.setDate(d2.getDate() - 2);
-      const d3 = new Date(); d3.setDate(d3.getDate() - 3);
-      const d4 = new Date(); d4.setDate(d4.getDate() - 4);
-      const d5 = new Date(); d5.setDate(d5.getDate() - 5);
-      const d6 = new Date(); d6.setDate(d6.getDate() - 6);
+    let focusStats = { streak: 0, lastActiveDate: "", dailyMinutes: {} as Record<string, number> };
 
-      focusStats = {
-        streak: 5,
-        lastActiveDate: yesterdayStr,
-        dailyMinutes: {
-          [d6.toLocaleDateString("en-CA")]: 50,
-          [d5.toLocaleDateString("en-CA")]: 80,
-          [d4.toLocaleDateString("en-CA")]: 120,
-          [d3.toLocaleDateString("en-CA")]: 90,
-          [d2.toLocaleDateString("en-CA")]: 150,
-          [yesterdayStr]: 60,
-          [todayStr]: 0,
-        }
-      };
-      localStorage.setItem("decdo-focus-stats", JSON.stringify(focusStats));
-    } else {
+    if (statsStr) {
       try {
         focusStats = JSON.parse(statsStr);
       } catch (e) {
         console.error(e);
       }
     }
+    // If no data yet, stay at zeros — Supabase sync (in infinite-canvas.tsx) will
+    // populate localStorage once the user's focus_stats are loaded from the DB.
 
     const todayStr = new Date().toLocaleDateString("en-CA");
     const focusTimeToday = focusStats.dailyMinutes[todayStr] || 0;

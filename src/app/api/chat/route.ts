@@ -4,30 +4,36 @@ import { decrypt } from "@/lib/encryption";
 
 export async function POST(request: Request) {
   try {
-    const { messages, query, apiKey, todoTasks = [], pomodoroState } = await request.json();
+    // Require authentication — no anonymous chat API access
+    const user = await getAuthenticatedUser(request);
+    if (!user) {
+      return NextResponse.json(
+        { error: "Authentication required to use the AI assistant." },
+        { status: 401 }
+      );
+    }
+
+    const { messages, query, todoTasks = [], pomodoroState } = await request.json();
 
     let decryptedDbKey = "";
     try {
       const authHeader = request.headers.get("Authorization");
       const token = authHeader?.split(" ")[1];
-
-      const user = await getAuthenticatedUser(request);
-      if (user) {
-        const supabase = getSupabaseServerClient(token);
-        const { data } = await supabase
-          .from("user_profiles")
-          .select("gemini_key")
-          .eq("id", user.id)
-          .single();
-        if (data?.gemini_key) {
-          decryptedDbKey = decrypt(data.gemini_key);
-        }
+      const supabase = getSupabaseServerClient(token);
+      const { data } = await supabase
+        .from("user_profiles")
+        .select("gemini_key")
+        .eq("id", user.id)
+        .single();
+      if (data?.gemini_key) {
+        decryptedDbKey = decrypt(data.gemini_key);
       }
     } catch (e) {
       console.warn("Could not retrieve secure profile key for chat:", e);
     }
 
-    const actualKey = apiKey || decryptedDbKey || process.env.GEMINI_API_KEY;
+    // Only use DB key or server env key — never trust a client-supplied key
+    const actualKey = decryptedDbKey || process.env.GEMINI_API_KEY;
     if (!actualKey) {
       return NextResponse.json(
         { error: "Gemini API Key is missing. Please configure it in the Control Center drawer." },
