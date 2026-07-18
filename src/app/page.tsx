@@ -19,10 +19,11 @@ export default function Home() {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
   const [isResettingPassword, setIsResettingPassword] = useState(false);
+  const [isSettingUpInvite, setIsSettingUpInvite] = useState(false);
   
   // Auth Form State
   const [showAuthModal, setShowAuthModal] = useState(false);
-  const [authMode, setAuthMode] = useState<"login" | "register" | "forgot" | "reset">("login");
+  const [authMode, setAuthMode] = useState<"login" | "register" | "forgot" | "reset" | "setup_invite">("login");
   const [displayName, setDisplayName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -31,9 +32,24 @@ export default function Home() {
   const [authLoading, setAuthLoading] = useState(false);
 
   useEffect(() => {
+    // Check URL hash for invitation or recovery indicators
+    const hash = typeof window !== "undefined" ? window.location.hash : "";
+    const isInvite = hash.includes("type=invite");
+    const isRecovery = hash.includes("type=recovery");
+
     // Check active session
     supabase.auth.getSession().then(({ data: { session } }) => {
-      setUser(session?.user ?? null);
+      if (isInvite && session?.user) {
+        setIsSettingUpInvite(true);
+        setAuthMode("setup_invite");
+        setShowAuthModal(true);
+      } else if (isRecovery && session?.user) {
+        setIsResettingPassword(true);
+        setAuthMode("reset");
+        setShowAuthModal(true);
+      } else {
+        setUser(session?.user ?? null);
+      }
       setLoading(false);
     });
 
@@ -42,6 +58,10 @@ export default function Home() {
       if (event === "PASSWORD_RECOVERY") {
         setIsResettingPassword(true);
         setAuthMode("reset");
+        setShowAuthModal(true);
+      } else if (isInvite && session?.user) {
+        setIsSettingUpInvite(true);
+        setAuthMode("setup_invite");
         setShowAuthModal(true);
       } else {
         setUser(session?.user ?? null);
@@ -169,6 +189,60 @@ export default function Home() {
         setAuthMode("login");
         setPassword("");
         setShowAuthModal(false);
+      } else if (authMode === "setup_invite") {
+        if (!displayName.trim()) {
+          setErrorMsg("Please enter your display name.");
+          setAuthLoading(false);
+          return;
+        }
+
+        if (password.length < 6) {
+          setErrorMsg("Password must be at least 6 characters long.");
+          setAuthLoading(false);
+          return;
+        }
+
+        const { data: { session } } = await supabase.auth.getSession();
+        const activeUser = session?.user;
+
+        if (!activeUser) {
+          setErrorMsg("No active session found. Please try clicking the link in your invitation email again.");
+          setAuthLoading(false);
+          return;
+        }
+
+        // 1. Update user password
+        const { error: authError } = await supabase.auth.updateUser({
+          password: password,
+        });
+
+        if (authError) throw authError;
+
+        // 2. Upsert profile information
+        const { error: profileError } = await supabase
+          .from("user_profiles")
+          .upsert({
+            id: activeUser.id,
+            email: activeUser.email,
+            display_name: displayName.trim(),
+            updated_at: new Date().toISOString()
+          });
+
+        if (profileError) {
+          console.error("Failed to create user profile:", profileError);
+        }
+
+        // 3. Clear url hash to prevent re-triggering setup on refresh
+        if (typeof window !== "undefined") {
+          window.history.replaceState(null, "", window.location.pathname);
+        }
+
+        alert("Account setup complete! Welcome to DECS.DO.");
+        setUser(activeUser);
+        setIsSettingUpInvite(false);
+        setDisplayName("");
+        setPassword("");
+        setShowAuthModal(false);
       }
     } catch (err: any) {
       setErrorMsg(err.message || "An unexpected error occurred connecting to Supabase.");
@@ -190,7 +264,7 @@ export default function Home() {
   }
 
   // 2. Auth Gate / Professional Landing Page
-  if (!user || isResettingPassword) {
+  if (!user || isResettingPassword || isSettingUpInvite) {
     return (
       <div className="min-h-screen w-screen bg-[#082326] text-white relative overflow-x-hidden font-sans canvas-bg flex flex-col justify-between">
         {/* Decorative Grid Lines */}
@@ -409,6 +483,7 @@ export default function Home() {
                   {authMode === "register" && "Create Account"}
                   {authMode === "forgot" && "Reset Password"}
                   {authMode === "reset" && "Update Password"}
+                  {authMode === "setup_invite" && "Complete Account Setup"}
                 </h2>
                 <div className="flex items-center gap-1.5 text-[11px] text-white/40 font-semibold">
                   {authMode === "forgot" ? (
@@ -424,6 +499,8 @@ export default function Home() {
                     </button>
                   ) : authMode === "reset" ? (
                     <span>Provide your new credentials.</span>
+                  ) : authMode === "setup_invite" ? (
+                    <span>Set up your profile name and password to get started.</span>
                   ) : (
                     <>
                       <span>{authMode === "login" ? "New user?" : "Have an account?"}</span>
@@ -449,8 +526,8 @@ export default function Home() {
               )}
 
               <form onSubmit={handleAuthSubmit} className="flex flex-col gap-4">
-                {/* Full Name field (Register only) */}
-                {authMode === "register" && (
+                {/* Full Name field (Register & Setup Invite) */}
+                {(authMode === "register" || authMode === "setup_invite") && (
                   <div className="flex flex-col gap-1.5 animate-fade-in">
                     <label className="text-[10px] font-black text-white/40 uppercase tracking-widest pl-1">Full Name / Display Name</label>
                     <div className="relative flex items-center">
@@ -468,7 +545,7 @@ export default function Home() {
                 )}
 
                 {/* Email field */}
-                {authMode !== "reset" && (
+                {authMode !== "reset" && authMode !== "setup_invite" && (
                   <div className="flex flex-col gap-1.5">
                     <label className="text-[10px] font-black text-white/40 uppercase tracking-widest pl-1">Email Address</label>
                     <div className="relative flex items-center">
@@ -486,10 +563,12 @@ export default function Home() {
                 )}
 
                 {/* Password field */}
-                {(authMode === "login" || authMode === "register") && (
+                {(authMode === "login" || authMode === "register" || authMode === "setup_invite") && (
                   <div className="flex flex-col gap-1.5">
                     <div className="flex justify-between items-center pl-1 pr-1">
-                      <label className="text-[10px] font-black text-white/40 uppercase tracking-widest">Password</label>
+                      <label className="text-[10px] font-black text-white/40 uppercase tracking-widest">
+                        {authMode === "setup_invite" ? "Choose Password" : "Password"}
+                      </label>
                       {authMode === "login" && (
                         <button
                           type="button"
@@ -565,6 +644,7 @@ export default function Home() {
                       {authMode === "register" && "Create Workspace"}
                       {authMode === "forgot" && "Send Reset Link"}
                       {authMode === "reset" && "Update Password"}
+                      {authMode === "setup_invite" && "Complete Setup"}
                     </span>
                   )}
                 </button>
