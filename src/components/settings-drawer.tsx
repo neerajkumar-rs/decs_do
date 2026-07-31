@@ -71,7 +71,7 @@ export function SettingsDrawer({ isOpen, onToggle }: SettingsDrawerProps) {
         const { data: { session: currentSession } } = await supabase.auth.getSession();
         await fetch("/api/key", {
           method: "POST",
-          headers: { 
+          headers: {
             "Content-Type": "application/json",
             "Authorization": `Bearer ${currentSession?.access_token || ""}`
           },
@@ -104,16 +104,16 @@ export function SettingsDrawer({ isOpen, onToggle }: SettingsDrawerProps) {
     if (!email) return { name: "Guest User", initials: "U" };
     const username = email.split("@")[0];
     const parts = username.split(/[._-]/);
-    
+
     if (parts.length >= 2) {
       const firstName = parts[0].charAt(0).toUpperCase() + parts[0].slice(1);
       const lastName = parts[1].charAt(0).toUpperCase() + parts[1].slice(1);
-      return { 
-        name: `${firstName} ${lastName}`, 
-        initials: parts[0].charAt(0).toUpperCase() + parts[1].charAt(0).toUpperCase() 
+      return {
+        name: `${firstName} ${lastName}`,
+        initials: parts[0].charAt(0).toUpperCase() + parts[1].charAt(0).toUpperCase()
       };
     }
-    
+
     const capitalized = username.charAt(0).toUpperCase() + username.slice(1);
     return { name: capitalized, initials: username.charAt(0).toUpperCase() };
   };
@@ -222,7 +222,7 @@ export function SettingsDrawer({ isOpen, onToggle }: SettingsDrawerProps) {
                 <h2 className="text-xl font-extrabold tracking-tight text-white uppercase">Control Center</h2>
                 <p className="text-[10px] text-white/40 uppercase font-bold tracking-wider mt-0.5">Workspace Management</p>
               </div>
-              
+
               <button
                 onClick={onToggle}
                 className="h-9 w-9 rounded-lg hover:bg-white/5 border border-white/5 hover:border-white/15 flex items-center justify-center cursor-pointer transition-colors text-white/60 hover:text-white"
@@ -234,7 +234,7 @@ export function SettingsDrawer({ isOpen, onToggle }: SettingsDrawerProps) {
 
             {/* Scrollable Center Content Area */}
             <div className="flex-1 overflow-y-auto scrollbar-none pr-1 py-4 flex flex-col gap-6">
-              
+
               {/* SECTION 1: DASHBOARD, STREAK, AND GRAPH */}
               <div className="flex flex-col gap-3.5 bg-black/20 border border-white/5 p-4 rounded-2xl">
                 <div className="flex items-center justify-between">
@@ -283,10 +283,10 @@ export function SettingsDrawer({ isOpen, onToggle }: SettingsDrawerProps) {
                               {item.mins}m
                             </span>
                           </div>
-                          
+
                           {/* Vertical Bar */}
-                          <div 
-                            className="w-2.5 rounded-t bg-primary/45 group-hover:bg-primary transition-all theme-transition" 
+                          <div
+                            className="w-2.5 rounded-t bg-primary/45 group-hover:bg-primary transition-all theme-transition"
                             style={{ height: `${heightPercent}%`, minHeight: "4px" }}
                           />
                           <span className="text-[9px] font-bold text-white/30 group-hover:text-white/70 transition-colors">{item.day}</span>
@@ -300,7 +300,7 @@ export function SettingsDrawer({ isOpen, onToggle }: SettingsDrawerProps) {
               {/* SECTION 2: THEME SELECTOR */}
               <div className="flex flex-col gap-3">
                 <h3 className="text-xs font-extrabold text-white/50 uppercase tracking-wider">Appearance Themes</h3>
-                
+
                 {/* Theme presets list */}
                 <div className="grid grid-cols-2 gap-2">
                   {(Object.keys(themes) as ThemeType[]).map((themeKey) => {
@@ -310,19 +310,18 @@ export function SettingsDrawer({ isOpen, onToggle }: SettingsDrawerProps) {
                       <button
                         key={themeKey}
                         onClick={() => setTheme(themeKey)}
-                        className={`flex flex-col text-left p-3 rounded-xl border transition-all cursor-pointer bg-black/25 ${
-                          isSelected
+                        className={`flex flex-col text-left p-3 rounded-xl border transition-all cursor-pointer bg-black/25 ${isSelected
                             ? "border-primary bg-white/5 shadow-md shadow-primary/5"
                             : "border-white/5 hover:border-white/10 hover:bg-white/5"
-                        }`}
+                          }`}
                       >
                         <span className="text-xs font-bold text-white mb-2">{config.name}</span>
-                        
-                        <div 
+
+                        <div
                           className="h-6 w-full rounded-md mb-2 border border-white/15"
                           style={{ background: config.backgroundCSS }}
                         />
-                        
+
                         <div className="flex gap-1 mt-auto">
                           {config.palette.map((c, i) => (
                             <span
@@ -348,19 +347,18 @@ export function SettingsDrawer({ isOpen, onToggle }: SettingsDrawerProps) {
                         <button
                           key={color}
                           onClick={() => setAccent(color)}
-                          className={`h-7 w-7 rounded-full border flex items-center justify-center cursor-pointer transition-all hover:scale-115 active:scale-95 ${
-                            isSelected ? "border-white scale-105 shadow-lg" : "border-white/10 hover:border-white/20"
-                          }`}
-                          style={{ 
-                            backgroundColor: color, 
-                            boxShadow: isSelected ? `0 0 8px ${color}` : undefined 
+                          className={`h-7 w-7 rounded-full border flex items-center justify-center cursor-pointer transition-all hover:scale-115 active:scale-95 ${isSelected ? "border-white scale-105 shadow-lg" : "border-white/10 hover:border-white/20"
+                            }`}
+                          style={{
+                            backgroundColor: color,
+                            boxShadow: isSelected ? `0 0 8px ${color}` : undefined
                           }}
                           title={color}
                         >
                           {isSelected && (
-                            <Check 
-                              size={12} 
-                              className={isLight ? "text-black font-extrabold" : "text-white font-extrabold"} 
+                            <Check
+                              size={12}
+                              className={isLight ? "text-black font-extrabold" : "text-white font-extrabold"}
                             />
                           )}
                         </button>
@@ -373,7 +371,7 @@ export function SettingsDrawer({ isOpen, onToggle }: SettingsDrawerProps) {
               {/* SECTION 3: GEMINI API KEY */}
               <div className="flex flex-col gap-3">
                 <h3 className="text-xs font-extrabold text-white/50 uppercase tracking-wider">Gemini API Key</h3>
-                
+
                 <div className="flex flex-col gap-2 bg-black/25 border border-white/5 p-3 rounded-2xl">
                   {/* Gemini API Key Row */}
                   <div className="flex flex-col gap-1.5 p-2 rounded-xl hover:bg-white/5 transition-colors">
@@ -419,14 +417,14 @@ export function SettingsDrawer({ isOpen, onToggle }: SettingsDrawerProps) {
                 {/* Initials Avatar */}
                 <div className="flex items-center gap-3">
                   <div className="relative">
-                    <div 
+                    <div
                       className="h-10 w-10 rounded-full bg-gradient-to-tr from-primary to-primary/60 flex items-center justify-center text-primary-foreground font-extrabold text-sm border border-white/10 shadow-md theme-transition select-none"
                     >
                       {initials}
                     </div>
                     <span className="absolute bottom-0 right-0 h-3 w-3 rounded-full bg-green-500 border-2 border-sidebar flex items-center justify-center" />
                   </div>
-                  
+
                   {/* User details */}
                   <div className="min-w-0">
                     <div className="flex items-center gap-1">
@@ -472,7 +470,7 @@ export function SettingsDrawer({ isOpen, onToggle }: SettingsDrawerProps) {
             </button>
 
             {/* Centered Avatar (ppf) at Bottom */}
-            <button 
+            <button
               onClick={onToggle}
               className="relative h-8 w-8 rounded-full bg-gradient-to-tr from-primary to-primary/60 flex items-center justify-center text-primary-foreground font-extrabold text-xs border border-white/10 shadow-lg hover:scale-105 transition-all theme-transition cursor-pointer select-none"
               title="Open Controls & Settings"
