@@ -1274,12 +1274,22 @@ export function CanvasTile({
                       </div>
                     ))}
                   </div>
-                  {/* Timestamp - Safe from hydration mismatch */}
-                  <span className={`text-[8px] text-white/30 mt-1 px-1 ${msg.sender === "user" ? "text-right" : "text-left"}`}>
-                    {isMounted 
-                      ? new Date(msg.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) 
-                      : ""}
-                  </span>
+                  {/* Timestamp & Model Badge */}
+                  <div className={`flex items-center gap-1.5 mt-1 px-1 text-[8px] text-white/30 ${msg.sender === "user" ? "justify-end" : "justify-start"}`}>
+                    <span>
+                      {isMounted 
+                        ? new Date(msg.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) 
+                        : ""}
+                    </span>
+                    {msg.sender === "ai" && (
+                      <>
+                        <span>•</span>
+                        <span className="font-semibold text-primary/80 bg-primary/10 border border-primary/20 px-1.5 py-0.5 rounded-md">
+                          {msg.modelUsed || "gemini-2.5-flash"}
+                        </span>
+                      </>
+                    )}
+                  </div>
                 </div>
                 {msg.sender === "user" && (
                   <div className="h-7 w-7 rounded-lg bg-white/5 border border-white/10 flex items-center justify-center text-white/60 flex-shrink-0">

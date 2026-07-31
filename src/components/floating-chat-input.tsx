@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useRef, useEffect, useCallback } from "react";
+import React, { useState, useRef, useEffect, useCallback, useLayoutEffect } from "react";
 import { Mic, MicOff, Send } from "lucide-react";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -25,97 +25,215 @@ export function FloatingChatInput({ onSendCommand, onStartTyping }: FloatingChat
   const [speechSupported, setSpeechSupported] = useState(false);
   const [speechError, setSpeechError] = useState("");
 
+  // Ref to track if user actively wants continuous recording
+  const shouldListenRef = useRef(false);
+  const consecutiveNoSpeechCountRef = useRef(0);
+  const silenceTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+  const maxSessionTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const recognitionRef = useRef<any>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
-  // Check browser support on mount
+  const clearVoiceTimers = useCallback(() => {
+    if (silenceTimeoutRef.current) {
+      clearTimeout(silenceTimeoutRef.current);
+      silenceTimeoutRef.current = null;
+    }
+    if (maxSessionTimeoutRef.current) {
+      clearTimeout(maxSessionTimeoutRef.current);
+      maxSessionTimeoutRef.current = null;
+    }
+  }, []);
+
+  const stopRecognition = useCallback(() => {
+    shouldListenRef.current = false;
+    clearVoiceTimers();
+    consecutiveNoSpeechCountRef.current = 0;
+    if (recognitionRef.current) {
+      try {
+        recognitionRef.current.stop();
+      } catch {
+        // ignore
+      }
+      recognitionRef.current = null;
+    }
+    setIsRecording(false);
+    setInterimText("");
+  }, [clearVoiceTimers]);
+
+  const resetSilenceTimer = useCallback(() => {
+    if (silenceTimeoutRef.current) {
+      clearTimeout(silenceTimeoutRef.current);
+    }
+    // Auto-pause listening after 15 seconds of silence/no speech activity
+    silenceTimeoutRef.current = setTimeout(() => {
+      if (shouldListenRef.current) {
+        stopRecognition();
+        setSpeechError("Voice input paused due to silence.");
+        setTimeout(() => setSpeechError(""), 4000);
+      }
+    }, 15000);
+  }, [stopRecognition]);
+
+  // Check browser support on mount & cleanup on unmount
   useEffect(() => {
     const SpeechRecognitionAPI =
       typeof window !== "undefined" &&
       (window.SpeechRecognition || window.webkitSpeechRecognition);
     setSpeechSupported(!!SpeechRecognitionAPI);
-  }, []);
 
-  const stopRecognition = useCallback(() => {
-    if (recognitionRef.current) {
-      recognitionRef.current.stop();
-      recognitionRef.current = null;
-    }
-    setIsRecording(false);
-    setInterimText("");
-  }, []);
+    return () => {
+      shouldListenRef.current = false;
+      clearVoiceTimers();
+      if (recognitionRef.current) {
+        try {
+          recognitionRef.current.stop();
+        } catch {
+          // ignore
+        }
+      }
+    };
+  }, [clearVoiceTimers]);
 
   const startRecognition = useCallback(() => {
     setSpeechError("");
-    const SpeechRecognitionAPI = window.SpeechRecognition || window.webkitSpeechRecognition;
+    const SpeechRecognitionAPI =
+      typeof window !== "undefined" &&
+      (window.SpeechRecognition || window.webkitSpeechRecognition);
     if (!SpeechRecognitionAPI) return;
+
+    shouldListenRef.current = true;
+    consecutiveNoSpeechCountRef.current = 0;
+    clearVoiceTimers();
+
+    // Clean up any existing instance before starting new session
+    if (recognitionRef.current) {
+      try {
+        recognitionRef.current.stop();
+      } catch {
+        // ignore
+      }
+      recognitionRef.current = null;
+    }
 
     const recognition = new SpeechRecognitionAPI();
     recognition.lang = "en-US";
-    recognition.continuous = false;       // single utterance mode
-    recognition.interimResults = true;    // show partial results while speaking
+    recognition.continuous = true;       // continuous async listening mode
+    recognition.interimResults = true;    // live partial transcript
     recognition.maxAlternatives = 1;
 
     recognition.onstart = () => {
       setIsRecording(true);
-      setInterimText("");
       if (onStartTyping) onStartTyping();
+      resetSilenceTimer();
+
+      // Maximum session duration guard (3 minutes cap) to prevent infinite loops
+      maxSessionTimeoutRef.current = setTimeout(() => {
+        if (shouldListenRef.current) {
+          if (interimText) {
+            setMessage((prev) => (prev + " " + interimText).trim());
+          }
+          stopRecognition();
+          setSpeechError("Maximum recording limit reached (3 mins).");
+          setTimeout(() => setSpeechError(""), 4000);
+        }
+      }, 180000);
     };
 
     recognition.onresult = (event: any) => {
-      let finalTranscript = "";
-      let interimTranscript = "";
+      // If user stopped recording or submitted, ignore delayed async results from browser
+      if (!shouldListenRef.current) return;
+
+      // Speech detected: reset silence timer & consecutive error counter
+      consecutiveNoSpeechCountRef.current = 0;
+      resetSilenceTimer();
+
+      let currentFinal = "";
+      let currentInterim = "";
 
       for (let i = event.resultIndex; i < event.results.length; i++) {
         const transcript = event.results[i][0].transcript;
         if (event.results[i].isFinal) {
-          finalTranscript += transcript;
+          currentFinal += transcript;
         } else {
-          interimTranscript += transcript;
+          currentInterim += transcript;
         }
       }
 
-      // Append final result to existing typed message
-      if (finalTranscript) {
+      if (currentFinal) {
         setMessage((prev) => {
-          const combined = (prev + " " + finalTranscript).trim();
+          const combined = (prev + " " + currentFinal).trim();
           return combined;
         });
         setInterimText("");
       } else {
-        setInterimText(interimTranscript);
+        setInterimText(currentInterim);
       }
     };
 
     recognition.onerror = (event: any) => {
-      setIsRecording(false);
-      setInterimText("");
-      if (event.error === "not-allowed") {
+      if (event.error === "not-allowed" || event.error === "service-not-allowed") {
+        stopRecognition();
         setSpeechError("Microphone access denied. Please allow microphone permissions.");
+        setTimeout(() => setSpeechError(""), 4000);
+      } else if (event.error === "audio-capture" || event.error === "no-microphone") {
+        stopRecognition();
+        setSpeechError("No microphone found or audio stream muted.");
+        setTimeout(() => setSpeechError(""), 4000);
       } else if (event.error === "no-speech") {
-        setSpeechError("No speech detected. Try again.");
+        consecutiveNoSpeechCountRef.current += 1;
+        // If 3 consecutive no-speech cycles pass without any spoken words, stop gracefully
+        if (consecutiveNoSpeechCountRef.current >= 3) {
+          stopRecognition();
+          setSpeechError("No speech detected. Voice input stopped.");
+          setTimeout(() => setSpeechError(""), 4000);
+        }
       } else if (event.error !== "aborted") {
         setSpeechError(`Voice error: ${event.error}`);
+        setTimeout(() => setSpeechError(""), 3000);
       }
-      // Auto-clear error after 3 seconds
-      setTimeout(() => setSpeechError(""), 3000);
     };
 
     recognition.onend = () => {
-      setIsRecording(false);
-      setInterimText("");
-      recognitionRef.current = null;
-      // Focus input after recognition ends so user can edit/send
-      inputRef.current?.focus();
+      // Auto-restart continuous listening if user actively wants to listen and safeguards haven't stopped it
+      if (shouldListenRef.current) {
+        try {
+          recognition.start();
+        } catch {
+          setTimeout(() => {
+            if (shouldListenRef.current) {
+              try {
+                recognition.start();
+              } catch {
+                stopRecognition();
+              }
+            }
+          }, 250);
+        }
+      } else {
+        setIsRecording(false);
+        setInterimText("");
+        recognitionRef.current = null;
+        inputRef.current?.focus();
+      }
     };
 
     recognitionRef.current = recognition;
-    recognition.start();
-  }, [onStartTyping]);
+    try {
+      recognition.start();
+    } catch (e: any) {
+      setSpeechError(`Could not start mic: ${e?.message || "Unknown error"}`);
+      stopRecognition();
+    }
+  }, [onStartTyping, resetSilenceTimer, clearVoiceTimers, stopRecognition, interimText]);
 
   const handleMicClick = () => {
     if (isRecording) {
+      // Flushes any live interim speech into the committed message upon stopping
+      if (interimText) {
+        setMessage((prev) => (prev + " " + interimText).trim());
+      }
       stopRecognition();
     } else {
       startRecognition();
@@ -124,11 +242,15 @@ export function FloatingChatInput({ onSendCommand, onStartTyping }: FloatingChat
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    const finalMessage = message.trim();
-    if (!finalMessage) return;
-    // If still recording, stop first
-    if (isRecording) stopRecognition();
-    onSendCommand(finalMessage);
+    // Combine committed message + any pending live interim transcript instantly
+    const fullText = (message + " " + interimText).trim();
+    if (!fullText) return;
+
+    if (isRecording) {
+      stopRecognition();
+    }
+
+    onSendCommand(fullText);
     setMessage("");
     setInterimText("");
   };
@@ -137,6 +259,13 @@ export function FloatingChatInput({ onSendCommand, onStartTyping }: FloatingChat
   const displayValue = interimText
     ? `${message}${message ? " " : ""}${interimText}`
     : message;
+
+  // Auto-scroll input horizontally to the rightmost edge as user speaks/types live
+  useLayoutEffect(() => {
+    if (inputRef.current) {
+      inputRef.current.scrollLeft = inputRef.current.scrollWidth;
+    }
+  }, [displayValue]);
 
   const placeholderText = isRecording
     ? "Listening… speak now"
@@ -203,7 +332,7 @@ export function FloatingChatInput({ onSendCommand, onStartTyping }: FloatingChat
           }}
           placeholder={placeholderText}
           readOnly={isRecording}
-          className={`flex-1 bg-transparent text-[15px] outline-none border-none h-full px-3 transition-colors ${
+          className={`flex-1 bg-transparent text-[16px] outline-none border-none h-full px-3 transition-colors ${
             isRecording
               ? "text-red-300/80 placeholder-red-400/40 cursor-default"
               : "text-white placeholder-white/30"

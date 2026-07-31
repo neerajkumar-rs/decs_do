@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useRef, useEffect, useImperativeHandle, forwardRef } from "react";
+import React, { useState, useRef, useEffect, useCallback, useImperativeHandle, forwardRef } from "react";
 import { ZoomIn, ZoomOut, Maximize2, Sparkles, HelpCircle, Move } from "lucide-react";
 import { CanvasTile } from "./canvas-tile";
 import { supabase } from "@/lib/supabase";
@@ -18,6 +18,7 @@ export interface Message {
   actions?: ActionItem[];
   isTyping?: boolean;
   timestamp: Date;
+  modelUsed?: string;
 }
 
 export interface TodoTask {
@@ -787,6 +788,7 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, {}>((props, ref) => 
 
           const aiResponseText = data.reply || "Done!";
           const actions = data.actions || [];
+          const modelUsed = data.modelUsed || "gemini-2.5-flash";
 
           if (typingIntervalRef.current) {
             clearInterval(typingIntervalRef.current);
@@ -799,14 +801,14 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, {}>((props, ref) => 
           typingIntervalRef.current = setInterval(() => {
             if (charIndex < charArray.length) {
               currentText += charArray[charIndex];
-              setMessages((innerPrev) => innerPrev.map(m => m.id === aiMsgId ? { ...m, text: currentText } : m));
+              setMessages((innerPrev) => innerPrev.map(m => m.id === aiMsgId ? { ...m, text: currentText, modelUsed } : m));
               charIndex++;
             } else {
               if (typingIntervalRef.current) {
                 clearInterval(typingIntervalRef.current);
                 typingIntervalRef.current = null;
               }
-              setMessages((innerPrev) => innerPrev.map(m => m.id === aiMsgId ? { ...m, isTyping: false } : m));
+              setMessages((innerPrev) => innerPrev.map(m => m.id === aiMsgId ? { ...m, isTyping: false, modelUsed } : m));
 
               // Run action list sequentially under the hood
               if (actions.length > 0) {
@@ -1199,31 +1201,48 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, {}>((props, ref) => 
     setWidgets((prev) => prev.map(w => ({ ...w, isFocused: false })));
   };
 
-  const focusWidget = (id: string) => {
-    const currentWidgets = widgetsRef.current;
-    const target = currentWidgets.find(w => w.id === id);
-    if (!target || !canvasRef.current) return;
+  const focusWidget = useCallback((id: string, customZoom?: number) => {
+    const performFocus = (attemptsLeft: number) => {
+      const currentWidgets = widgetsRef.current;
+      const target = currentWidgets.find((w) => w.id === id || w.type === id);
+      if (!target) {
+        if (attemptsLeft > 0) {
+          setTimeout(() => performFocus(attemptsLeft - 1), 60);
+        }
+        return;
+      }
 
-    const { colX, rowY } = getGridOffsets(currentWidgets);
-    const actualX = target.isDragging ? target.x : colX[target.gridCol] ?? target.x;
-    const actualY = target.isDragging ? target.y : rowY[target.gridRow] ?? target.y;
+      if (!canvasRef.current) return;
 
-    const rect = canvasRef.current.getBoundingClientRect();
-    const viewportCenterX = rect.width / 2;
-    const viewportCenterY = rect.height / 2;
+      const { colX, rowY } = getGridOffsets(currentWidgets);
+      const actualX = target.isDragging ? target.x : (colX[target.gridCol] ?? target.x);
+      const actualY = target.isDragging ? target.y : (rowY[target.gridRow] ?? target.y);
+      const actualW = target.width || 500;
+      const actualH = target.height || 450;
 
-    const widgetCenterX = actualX + target.width / 2;
-    const widgetCenterY = actualY + target.height / 2;
+      const rect = canvasRef.current.getBoundingClientRect();
+      const viewportW = rect.width || window.innerWidth;
+      const viewportH = rect.height || window.innerHeight;
 
-    const targetZoom = 1.15;
+      const viewportCenterX = viewportW / 2;
+      const viewportCenterY = viewportH / 2;
 
-    const targetPanX = viewportCenterX - widgetCenterX * targetZoom;
-    const targetPanY = viewportCenterY - widgetCenterY * targetZoom;
+      const widgetCenterX = actualX + actualW / 2;
+      const widgetCenterY = actualY + actualH / 2;
 
-    setZoom(targetZoom);
-    setPan({ x: targetPanX, y: targetPanY });
-    setWidgets((prev) => prev.map(w => w.id === id ? { ...w, isFocused: true } : { ...w, isFocused: false }));
-  };
+      // Maintain user's current zoom scale unless customZoom is specified or zoomed out below 0.75
+      const targetZoom = customZoom || (zoom < 0.75 ? 0.95 : zoom);
+
+      const targetPanX = viewportCenterX - widgetCenterX * targetZoom;
+      const targetPanY = viewportCenterY - widgetCenterY * targetZoom;
+
+      setZoom(targetZoom);
+      setPan({ x: targetPanX, y: targetPanY });
+      setWidgets((prev) => prev.map((w) => w.id === target.id ? { ...w, isFocused: true } : { ...w, isFocused: false }));
+    };
+
+    performFocus(3);
+  }, [zoom]);
 
   const getGridOffsets = (currentWidgets: WidgetData[]) => {
     const colWidths: Record<number, number> = { 1: 572, 2: 520 };

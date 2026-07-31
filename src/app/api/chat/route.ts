@@ -109,67 +109,65 @@ User Intent Parsing Rules:
       parts: [{ text: m.text }]
     }));
 
-    const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${actualKey}`;
-
     const payload = {
       contents,
       systemInstruction: {
         parts: [{ text: systemInstruction }]
       },
+      tools: [
+        { googleSearch: {} }
+      ],
       generationConfig: {
         responseMimeType: "application/json",
-        maxOutputTokens: 800
+        maxOutputTokens: 2048
       }
     };
 
+    const candidateModels = [
+      "gemini-3.5-flash",
+      "gemini-2.5-flash",
+      "gemini-2.0-flash",
+      "gemma-4-26b-a4b-it",
+      "gemini-1.5-flash"
+    ];
+
     let responseText = "";
-    let apiResponse: Response | null = null;
+    let successfulModel = "gemini-3.5-flash";
+    let lastError = "";
 
-    try {
-      apiResponse = await fetch(geminiUrl, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json"
-        },
-        body: JSON.stringify(payload)
-      });
-
-      if (apiResponse.ok) {
-        const resJson = await apiResponse.json();
-        responseText = resJson.candidates?.[0]?.content?.parts?.[0]?.text || "";
-      }
-    } catch (e) {
-      console.error("Gemini 2.5 flash API call failed, trying fallback to Gemma", e);
-    }
-
-    // Fallback to gemma-4-26b-a4b-it if primary call failed or yielded empty output
-    if (!responseText || !apiResponse?.ok) {
-      console.log("Falling back to gemma-4-26b-a4b-it model...");
-      const gemmaUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemma-4-26b-a4b-it:generateContent?key=${actualKey}`;
-      
+    for (const modelName of candidateModels) {
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${actualKey}`;
       try {
-        const fallbackResponse = await fetch(gemmaUrl, {
+        const response = await fetch(url, {
           method: "POST",
-          headers: {
-            "Content-Type": "application/json"
-          },
+          headers: { "Content-Type": "application/json" },
           body: JSON.stringify(payload)
         });
 
-        if (fallbackResponse.ok) {
-          const resJson = await fallbackResponse.json();
-          responseText = resJson.candidates?.[0]?.content?.parts?.[0]?.text || "";
+        if (response.ok) {
+          const resJson = await response.json();
+          const text = resJson.candidates?.[0]?.content?.parts?.[0]?.text || "";
+          if (text.trim()) {
+            responseText = text;
+            successfulModel = modelName;
+            break; // Successfully got response, exit loop!
+          }
         } else {
-          const errText = await fallbackResponse.text();
-          return NextResponse.json({ error: `Gemma Fallback API Error: ${errText}` }, { status: fallbackResponse.status });
+          const errBody = await response.text();
+          console.warn(`Model ${modelName} returned status ${response.status}:`, errBody);
+          lastError = `${modelName} (${response.status})`;
         }
-      } catch (fallbackError: any) {
-        return NextResponse.json({ error: `Fallback model gemma-4-26b-a4b-it failed: ${fallbackError.message}` }, { status: 500 });
+      } catch (err: any) {
+        console.warn(`Model ${modelName} fetch error:`, err?.message);
+        lastError = `${modelName} error: ${err?.message}`;
       }
     }
 
     if (!responseText) {
-      return NextResponse.json({ error: "Empty response received from both primary and fallback models." }, { status: 500 });
+      return NextResponse.json(
+        { error: `All model fallback attempts failed. Last status: ${lastError}` },
+        { status: 500 }
+      );
     }
 
     // Try parsing the text response from Gemini/Gemma
@@ -199,15 +197,27 @@ User Intent Parsing Rules:
     try {
       result = JSON.parse(jsonText);
     } catch (parseError) {
-      console.warn("Failed to parse JSON response, falling back to conversational format", parseError);
-      // Fallback: treat the raw responseText as the conversational reply
-      result = {
-        reply: responseText,
-        actions: []
-      };
+      console.warn("Failed to parse JSON response, attempting JSON repair", parseError);
+      
+      // Extract clean reply text even if JSON string was truncated mid-response (e.g. { "reply": "text... )
+      const replyMatch = jsonText.match(/"reply"\s*:\s*"([\s\S]*?)(?:"|$)/);
+      if (replyMatch && replyMatch[1]) {
+        let cleanText = replyMatch[1].replace(/\\"/g, '"').replace(/\\\\/g, '\\').trim();
+        cleanText = cleanText.replace(/"\s*\}?$/, "");
+        result = {
+          reply: cleanText,
+          actions: []
+        };
+      } else {
+        let cleanFallback = responseText.replace(/^\s*\{\s*"reply"\s*:\s*"/i, "").replace(/"\s*\}?\s*$/i, "").trim();
+        result = {
+          reply: cleanFallback || responseText,
+          actions: []
+        };
+      }
     }
 
-    return NextResponse.json(result);
+    return NextResponse.json({ ...result, modelUsed: successfulModel });
 
   } catch (error: any) {
     return NextResponse.json({ error: error.message || "Failed to process request" }, { status: 500 });
