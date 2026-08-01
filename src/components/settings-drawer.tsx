@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect, useRef } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { Check, PanelLeftClose, PanelLeftOpen, ShieldCheck, Flame, Calendar, Music, LogOut, LogIn, BarChart2 } from "lucide-react";
+import { Check, PanelLeftClose, PanelLeftOpen, ShieldCheck, Flame, Calendar, Music, LogOut, LogIn, BarChart2, Trash2 } from "lucide-react";
 import { useTheme, ThemeType, themes } from "@/lib/theme-context";
 import { supabase } from "@/lib/supabase";
 
@@ -18,6 +18,13 @@ export function SettingsDrawer({ isOpen, onToggle }: SettingsDrawerProps) {
   const [userEmail, setUserEmail] = useState<string | null>(null);
 
   const [cloudDisplayName, setCloudDisplayName] = useState<string | null>(null);
+  const [clearedNotice, setClearedNotice] = useState(false);
+
+  const handleClearChatHistory = () => {
+    window.dispatchEvent(new Event("decdo-clear-chat-history"));
+    setClearedNotice(true);
+    setTimeout(() => setClearedNotice(false), 2000);
+  };
 
   // Gemini API Key configs
   const [geminiKey, setGeminiKey] = useState("");
@@ -405,6 +412,32 @@ export function SettingsDrawer({ isOpen, onToggle }: SettingsDrawerProps) {
                         WebkitTextSecurity: showGeminiKey ? "none" : "disc"
                       } as any}
                     />
+                  </div>
+                </div>
+              </div>
+
+              {/* SECTION 4: DATA & HISTORY */}
+              <div className="flex flex-col gap-3">
+                <h3 className="text-xs font-extrabold text-white/50 uppercase tracking-wider">Chat & Data</h3>
+
+                <div className="flex flex-col gap-2 bg-black/25 border border-white/5 p-3 rounded-2xl">
+                  <div className="flex items-center justify-between p-2 rounded-xl hover:bg-white/5 transition-colors">
+                    <div className="flex items-center gap-2.5">
+                      <div className="h-7 w-7 rounded-lg bg-red-500/10 border border-red-500/20 flex items-center justify-center">
+                        <Trash2 size={14} className="text-red-400" />
+                      </div>
+                      <div>
+                        <span className="text-xs font-bold text-white/90 block">Clear Chat History</span>
+                        <span className="text-[9px] text-white/40 block">Wipe AI & human conversation logs</span>
+                      </div>
+                    </div>
+
+                    <button
+                      onClick={handleClearChatHistory}
+                      className="px-2.5 py-1 bg-red-500/10 hover:bg-red-500/20 text-red-400 border border-red-500/20 text-[10px] font-bold uppercase rounded-lg transition-colors cursor-pointer"
+                    >
+                      {clearedNotice ? "Cleared!" : "Clear"}
+                    </button>
                   </div>
                 </div>
               </div>

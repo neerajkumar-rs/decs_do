@@ -281,6 +281,39 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, {}>((props, ref) => 
     };
   }, [userId, isCloudStateLoaded]);
 
+  const handleClearChatHistory = useCallback(async () => {
+    const initialMsgs: Message[] = [
+      {
+        id: `msg-initial-${Date.now()}`,
+        sender: "ai",
+        text: "Hello! I am your AI Workspace Assistant. I can control your Focus Timer, manage your Priority Todo List, zoom, recenter, or resize widgets. What are you thinking of working on today?",
+        timestamp: new Date()
+      }
+    ];
+    setMessages(initialMsgs);
+    dbMessagesRef.current = initialMsgs;
+    if (userId) {
+      try {
+        await supabase
+          .from("user_profiles")
+          .update({ chat_messages: initialMsgs, updated_at: new Date().toISOString() })
+          .eq("id", userId);
+      } catch (e) {
+        console.error("Error clearing chat messages in cloud:", e);
+      }
+    }
+  }, [userId]);
+
+  useEffect(() => {
+    const handleClearEvent = () => {
+      handleClearChatHistory();
+    };
+    window.addEventListener("decdo-clear-chat-history", handleClearEvent);
+    return () => {
+      window.removeEventListener("decdo-clear-chat-history", handleClearEvent);
+    };
+  }, [handleClearChatHistory]);
+
   // Sync chat messages to Supabase
   useEffect(() => {
     if (!userId || !isCloudStateLoaded) return;
@@ -721,6 +754,9 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, {}>((props, ref) => 
                 window.dispatchEvent(new CustomEvent("decdo-set-accent", { detail: accentColor }));
               }
             }
+            break;
+          case "clear_chat_history":
+            handleClearChatHistory();
             break;
           default:
             console.warn("Unknown action type:", action.type);
@@ -1536,6 +1572,7 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, {}>((props, ref) => 
               onResetPomodoro={() => setPomoState(prev => ({ ...prev, timeRemaining: prev.totalDuration, isRunning: false }))}
               onUpdatePomoDurations={handleUpdatePomoDurations}
               onAutoTagTasks={handleAutoTagTasks}
+              onClearChatHistory={handleClearChatHistory}
             />
           );
         })}
