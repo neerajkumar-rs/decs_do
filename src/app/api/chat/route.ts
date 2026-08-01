@@ -54,26 +54,36 @@ export async function POST(request: Request) {
         } catch (e) {}
       }
 
-      const categorizePrompt = `You are an expert AI productivity assistant. Analyze the user's task list according to their personal role/bio context:
+      // Bug #1: Sanitize user-supplied strings before injecting into AI prompt to prevent JSON/prompt injection
+      const safeBio = (bioContext || "General user seeking optimal task organization.").replace(/"/g, "'").slice(0, 800);
+      const safeTasks = todoTasks.map((t: any, idx: number) =>
+        `${idx + 1}. ID: "${String(t.id)}" | Task: "${String(t.text).replace(/"/g, "'").slice(0, 200)}"`
+      ).join("\n");
+
+      const categorizePrompt = `You are an expert AI productivity assistant. Categorize each task into the Eisenhower Matrix based strictly on the user's personal role, goals, and priority hierarchy.
 
 USER ROLE, CONTEXT & PRIORITIES:
-"${bioContext || "General user seeking optimal productivity and task prioritization."}"
+"${safeBio}"
 
-CURRENT UNCOMPLETED TASKS TO CLASSIFY INTO THE EISENHOWER MATRIX:
-${todoTasks.map((t: any) => `- ID: ${t.id} | Task: "${t.text}" | Current Urgent: ${t.urgent} | Current Important: ${t.important}`).join("\n")}
+TASKS TO CATEGORIZE:
+${safeTasks}
 
 EISENHOWER MATRIX CLASSIFICATION RULES:
-- Urgent & Important (Do First / Quad 1): Time-sensitive tasks critical to the user's role, deadlines today/this week, high-impact bugs, key exams/launches.
-- Urgent & Not Important (Delegate / Do Fast / Quad 2): Minor urgent distractions, quick admin items, non-critical interruptions.
-- Not Urgent & Important (Schedule / Quad 3): Strategic goals, learning, deep work, health, major long-term milestones.
-- Not Urgent & Not Important (Eliminate / Quad 4): Low priority, entertainment, trivial items.
+- Quadrant 1 (Urgent: true, Important: true) -> "Do First": Imminent exams/test prep, critical deadlines matching primary academic/work goals.
+- Quadrant 2 (Urgent: true, Important: false) -> "Delegate / Quick": Urgent minor admin items, interruptions, quick non-essential chores.
+- Quadrant 3 (Urgent: false, Important: true) -> "Schedule": Strategic priorities, learning skills, long-term creative projects.
+- Quadrant 4 (Urgent: false, Important: false) -> "Eliminate": Trivial items, low priority distractions.
 
-Return a JSON array where each object has:
+Return ONLY a valid JSON array. Each object MUST include:
 - "id": string (the exact task ID)
+- "text": string (the exact task text)
 - "urgent": boolean
-- "important": boolean
+- "important": boolean`;
 
-Return ONLY valid JSON array. No markdown code blocks.`;
+      // Bug #2: Guard empty tasks - no point calling Gemini if nothing to categorize
+      if (todoTasks.length === 0) {
+        return NextResponse.json({ categorizedTasks: [] });
+      }
 
       try {
         const response = await fetch(
@@ -91,14 +101,25 @@ Return ONLY valid JSON array. No markdown code blocks.`;
           }
         );
 
+        // Bug #2: Check HTTP status before parsing — avoids JSON.parse crash on 429/503 error pages
+        if (!response.ok) {
+          const errBody = await response.text();
+          console.error(`AI categorization HTTP error ${response.status}:`, errBody);
+          return NextResponse.json(
+            { categorizedTasks: [], error: `AI service returned status ${response.status}. Please try again.` },
+            { status: 200 } // Return 200 so client handles gracefully
+          );
+        }
+
         const aiData = await response.json();
         const rawText = aiData?.candidates?.[0]?.content?.parts?.[0]?.text;
         let classified: any[] = [];
         if (rawText) {
           try {
-            classified = JSON.parse(rawText);
+            const cleanText = rawText.replace(/```json/g, "").replace(/```/g, "").trim();
+            classified = JSON.parse(cleanText);
           } catch (e) {
-            console.error("Error parsing AI matrix categorization JSON:", e);
+            console.error("Error parsing AI matrix categorization JSON:", e, "rawText was:", rawText);
           }
         }
 
@@ -139,21 +160,26 @@ Available Actions:
 6. { "type": "delete_todo_task", "text": "string" } : Delete a task matching the text from the Todo List
 7. { "type": "delete_all_todo_tasks" } : Delete/clear all tasks from the Todo List
 8. { "type": "pin_todo_task", "text": "string" } : Star/pin a task to the top 3 daily priorities
-9. { "type": "start_pomodoro" } : Start the focus timer countdown
-10. { "type": "pause_pomodoro" } : Pause the focus timer countdown
-11. { "type": "reset_pomodoro" } : Reset the focus timer session duration
-12. { "type": "link_todo_task", "taskId": "string" } : Link a task (by text or ID) to the focus timer
-13. { "type": "update_pomo_durations", "focusMins": number, "breakMins": number } : Update session focus and break times
-14. { "type": "set_pomo_animation", "animationType": "ring" | "water" | "tree" } : Set focus timer visual style
-15. { "type": "play_media" } : Play the ambient study music
-16. { "type": "pause_media" } : Pause the ambient study music
-17. { "type": "next_media" } : Play the next song/track
-18. { "type": "previous_media" } : Play the previous song/track
-19. { "type": "select_playlist", "playlistIndex": number } : Change to a playlist by index (0: Lofi Girl Study Beats, 1: Brainwash Lofi (Binaural), 2: Brown Noise (Deep Focus), 3: White Noise Shield, 4: Rainy Day Study, 5: Synthwave Cyber Focus)
-20. { "type": "move_widget", "widgetType": "todo" | "pomodoro" | "agent-chat" | "media", "gridCol": 1 | 2, "gridRow": 1 | 2 } : Move a widget to another grid slot (use "media" for Ambient Player)
-21. { "type": "set_theme", "theme": "teal" | "blue" | "lavender" | "green" } : Set the workspace style theme
-22. { "type": "set_accent", "accent": "string" } : Set accent color (hex code like #ff0055)
-23. { "type": "clear_chat_history" } : Clear all conversation/chat history
+9. { "type": "ai_prioritize_tasks" } : Run AI Eisenhower Matrix classification & sorting on all tasks using User Bio context
+10. { "type": "start_pomodoro" } : Start the focus timer countdown
+11. { "type": "pause_pomodoro" } : Pause the focus timer countdown
+12. { "type": "reset_pomodoro" } : Reset the focus timer session duration
+13. { "type": "link_todo_task", "taskId": "string" } : Link a task (by text or ID) to the focus timer
+14. { "type": "update_pomo_durations", "focusMins": number, "breakMins": number } : Update session focus and break times
+15. { "type": "set_pomo_animation", "animationType": "ring" | "water" | "tree" } : Set focus timer visual style
+16. { "type": "play_media" } : Play the ambient study music
+17. { "type": "pause_media" } : Pause the ambient study music
+18. { "type": "next_media" } : Play the next song/track
+19. { "type": "previous_media" } : Play the previous song/track
+20. { "type": "add_custom_media_link", "url": "string" } : Add a custom YouTube video/playlist link to user's personalized ambient player
+21. { "type": "set_media_volume", "volume": number } : Set ambient music player volume (0.0 to 1.0)
+22. { "type": "select_playlist", "playlistIndex": number } : Change to a playlist by index
+23. { "type": "move_widget", "widgetType": "todo" | "pomodoro" | "agent-chat" | "media", "gridCol": 1 | 2, "gridRow": 1 | 2 } : Move a widget to another grid slot
+24. { "type": "set_theme", "theme": "teal" | "blue" | "lavender" | "green" } : Set the workspace style theme
+25. { "type": "set_accent", "accent": "string" } : Set accent color (hex code like #ff0055)
+26. { "type": "clear_chat_history" } : Clear all conversation/chat history
+27. { "type": "reset_focus_streak" } : Reset focus streak counter
+28. { "type": "update_user_bio", "bio": "string" } : Update the user's personal role & bio context for AI task prioritization
 
 Current Workspace Context:
 --- Active Todo Tasks ---
@@ -169,10 +195,15 @@ User Intent Parsing Rules:
 - You can return MULTIPLE action objects inside the "actions" array to perform multi-step process workflows in a single turn. For example, if the user says "change theme to blue, start music, and delete chemistry", include all three corresponding actions in the array in order.
 - If they ask a general informational question, answer it in the "reply" and leave "actions" empty.`;
 
-    // Map message history to Gemini contents structure
-    // Ensure we filter out any message that has an empty text (e.g. while generating/typing)
+    // Bug #3: Guard against empty messages array — Gemini requires at least 1 user message
     const validMessages = messages.filter((m: any) => m.text && m.text.trim().length > 0);
-    
+    if (validMessages.length === 0) {
+      return NextResponse.json(
+        { error: "No valid messages to process." },
+        { status: 400 }
+      );
+    }
+
     const contents = validMessages.map((m: any) => ({
       role: m.sender === "user" ? "user" : "model",
       parts: [{ text: m.text }]

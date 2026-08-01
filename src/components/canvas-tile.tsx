@@ -249,6 +249,8 @@ export function CanvasTile({
   const [customInputUrl, setCustomInputUrl] = useState("");
   const [customActiveYtId, setCustomActiveYtId] = useState<string | null>(null);
   const [savedCustomLinks, setSavedCustomLinks] = useState<{ title: string; youtubeId: string }[]>([]);
+  const [customUrlError, setCustomUrlError] = useState(""); // Bug #4: tracks invalid URL error message
+
 
   // Sync saved custom links from localStorage on mount
   useEffect(() => {
@@ -282,7 +284,11 @@ export function CanvasTile({
       setCustomInputUrl("");
       return;
     }
+    // Bug #4: Invalid/non-YouTube URL — inform user instead of silently doing nothing
+    setCustomUrlError("Please paste a valid YouTube video or music URL.");
+    setTimeout(() => setCustomUrlError(""), 3000);
   };
+
 
   const handleRemoveSavedLink = (ytId: string, e: React.MouseEvent) => {
     e.stopPropagation();
@@ -973,14 +979,19 @@ export function CanvasTile({
         <div
           key={t.id}
           onClick={() => onToggleTodoTask?.(t.id)}
-          className="flex items-center justify-between bg-white/5 hover:bg-white/10 px-2 py-1.5 rounded-lg cursor-pointer transition-all border border-transparent hover:border-white/5 text-[10px]"
+          className="flex items-center justify-between bg-white/5 hover:bg-white/10 px-2 py-1.5 rounded-lg cursor-pointer transition-all border border-transparent hover:border-white/10 text-[10px] group"
         >
           <span className="truncate text-white font-medium flex-1 pr-1">
             {t.text}
           </span>
-          {isPomoActive && (
-            <Clock size={8} className="text-primary animate-pulse flex-shrink-0" />
-          )}
+          <div className="flex items-center gap-1 flex-shrink-0">
+            {isPomoActive && (
+              <Clock size={8} className="text-primary animate-pulse" />
+            )}
+            <span title="AI Categorized Priority">
+              <Sparkles size={8} className="text-primary/60 group-hover:text-primary transition-colors" />
+            </span>
+          </div>
         </div>
       );
     };
@@ -1015,16 +1026,7 @@ export function CanvasTile({
               <span>List</span>
             </button>
             <button
-              onClick={async () => {
-                if (todoView !== "matrix") {
-                  setIsClassifying(true);
-                  await onAutoTagTasks?.();
-                  setTimeout(() => {
-                    setIsClassifying(false);
-                    setTodoView("matrix");
-                  }, 1200);
-                }
-              }}
+              onClick={() => setTodoView("matrix")}
               className={`px-2 py-1 rounded-md flex items-center gap-1 cursor-pointer transition-all ${todoView === "matrix" ? "bg-primary text-primary-foreground font-black" : "text-white/50 hover:text-white"
                 }`}
             >
@@ -1033,6 +1035,20 @@ export function CanvasTile({
             </button>
           </div>
           <div className="flex items-center gap-2">
+            {todoTasks.length > 0 && (
+              <button
+                onClick={async () => {
+                  setIsClassifying(true);
+                  await onAutoTagTasks?.();
+                  setIsClassifying(false);
+                }}
+                className="px-2 py-0.5 rounded border border-primary/30 bg-primary/10 text-primary font-extrabold hover:bg-primary/20 transition-all cursor-pointer text-[9px] uppercase tracking-wider flex items-center gap-1"
+                title="Re-run AI Task Categorization using your Personal Bio context"
+              >
+                <Sparkles size={10} className="animate-pulse" />
+                <span>AI Tag</span>
+              </button>
+            )}
             <span className="text-primary font-bold">Total: {todoTasks.length} Tasks</span>
             {todoTasks.length > 0 && (
               <button
@@ -1371,7 +1387,14 @@ export function CanvasTile({
           )}
         </div>
 
-        {/* Cover Art Thumbnail + Background Ambient Glow + Centered Scaled Media Controls */}
+        {/* Bug #4: Error feedback for invalid URL input */}
+        {customUrlError && (
+          <div className="text-[10px] text-red-400 font-bold px-2 py-0.5 bg-red-500/10 border border-red-500/20 rounded-lg flex-shrink-0 animate-pulse">
+            {customUrlError}
+          </div>
+        )}
+
+
         <div className="flex-1 min-h-0 px-4 py-2.5 rounded-2xl border border-white/10 flex items-center justify-center relative overflow-hidden bg-black/50 shadow-inner">
           {/* Lowered Blur Background Ambient Live YouTube Thumbnail */}
           <img

@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useRef, useEffect, useCallback, useImperativeHandle, forwardRef } from "react";
-import { ZoomIn, ZoomOut, Maximize2, Sparkles, HelpCircle, Move } from "lucide-react";
+import { ZoomIn, ZoomOut, Maximize2, Sparkles, HelpCircle, Move, Settings } from "lucide-react";
 import { CanvasTile } from "./canvas-tile";
 import { supabase } from "@/lib/supabase";
 import { calculateDuolingoStreak, formatLocalDate, FocusStats } from "@/lib/streak";
@@ -94,7 +94,9 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, {}>((props, ref) => 
     }
   ]);
   const [todoTasks, setTodoTasks] = useState<TodoTask[]>([]);
+  const [pinnedLimitToast, setPinnedLimitToast] = useState(""); // Bug #5: notify user of pin limit
   const isInitialMount = useRef(true);
+
   const [userId, setUserId] = useState<string | null>(null);
   const [isCloudStateLoaded, setIsCloudStateLoaded] = useState(false);
 
@@ -785,6 +787,34 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, {}>((props, ref) => 
           case "clear_chat_history":
             handleClearChatHistory();
             break;
+          case "ai_prioritize_tasks":
+            await handleAutoTagTasks();
+            focusWidget("todo-1");
+            break;
+          case "add_custom_media_link":
+            if (action.url) {
+              window.dispatchEvent(new CustomEvent("decdo-media-add-link", { detail: action.url }));
+              focusWidget("media-1");
+            }
+            break;
+          case "set_media_volume":
+            if (typeof action.volume === "number") {
+              window.dispatchEvent(new CustomEvent("decdo-media-volume", { detail: action.volume }));
+              focusWidget("media-1");
+            }
+            break;
+          case "reset_focus_streak":
+            window.dispatchEvent(new Event("decdo-reset-focus-streak"));
+            break;
+          case "update_user_bio":
+            if (typeof action.bio === "string") {
+              localStorage.setItem("decdo-user-bio", action.bio);
+              window.dispatchEvent(new CustomEvent("decdo-user-bio-updated", { detail: action.bio }));
+              if (userId) {
+                supabase.from("user_profiles").update({ user_bio: action.bio }).eq("id", userId);
+              }
+            }
+            break;
           default:
             console.warn("Unknown action type:", action.type);
         }
@@ -896,7 +926,8 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, {}>((props, ref) => 
   };
 
   const focusChatWidget = () => {
-    focusWidget("agent-chat-1");
+    // Zoom in even more (1.20 scale, boosted to 1.32) when the user starts typing
+    focusWidget("agent-chat-1", 1.20);
   };
 
   // Expose viewport handlers to parents via ref
@@ -1292,9 +1323,9 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, {}>((props, ref) => 
 
       const widgetCenterX = actualX + actualW / 2;
       const widgetCenterY = actualY + actualH / 2;
-
-      // Maintain user's current zoom scale unless customZoom is specified or zoomed out below 0.75
-      const targetZoom = customZoom || (zoom < 0.75 ? 0.95 : zoom);
+      // Use a stable, static target zoom level to prevent compounding/exponential multiplication on repeated focus.
+      // General focus actions use 1.10; custom focus (typing) uses its own static scale (e.g. 1.25).
+      const targetZoom = customZoom || 1.10;
 
       const targetPanX = viewportCenterX - widgetCenterX * targetZoom;
       const targetPanY = viewportCenterY - widgetCenterY * targetZoom;
@@ -1305,7 +1336,7 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, {}>((props, ref) => 
     };
 
     performFocus(3);
-  }, [zoom]);
+  }, []);
 
   const getGridOffsets = (currentWidgets: WidgetData[]) => {
     const colWidths: Record<number, number> = { 1: 572, 2: 520 };
@@ -1414,7 +1445,10 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, {}>((props, ref) => 
         if (attribute === "pinned" && !t.pinned) {
           const pinnedCount = prev.filter(x => x.pinned && !x.completed).length;
           if (pinnedCount >= 3) {
-            return t; // Max 3 uncompleted tasks pinned
+            // Bug #5: Surface a visible notification instead of silently returning
+            setPinnedLimitToast("Maximum 3 daily priorities allowed.");
+            setTimeout(() => setPinnedLimitToast(""), 3000);
+            return t;
           }
         }
         return { ...t, [attribute]: !t[attribute] };
@@ -1449,17 +1483,32 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, {}>((props, ref) => 
       if (res.ok) {
         const data = await res.json();
         if (Array.isArray(data.categorizedTasks) && data.categorizedTasks.length > 0) {
-          const map = new Map<string, { urgent: boolean; important: boolean }>();
+          const mapById = new Map<string, { urgent: boolean; important: boolean }>();
+          const mapByText = new Map<string, { urgent: boolean; important: boolean }>();
+
           data.categorizedTasks.forEach((item: any) => {
-            if (item.id && typeof item.urgent === "boolean" && typeof item.important === "boolean") {
-              map.set(item.id, { urgent: item.urgent, important: item.important });
+            if (typeof item.urgent === "boolean" && typeof item.important === "boolean") {
+              if (item.id) mapById.set(String(item.id).toLowerCase(), { urgent: item.urgent, important: item.important });
+              if (item.text) mapByText.set(String(item.text).toLowerCase().trim(), { urgent: item.urgent, important: item.important });
             }
           });
 
           setTodoTasks((prev) => prev.map((task) => {
-            if (map.has(task.id)) {
-              const aiCat = map.get(task.id)!;
+            const taskIdLower = task.id.toLowerCase();
+            const taskTextLower = task.text.toLowerCase().trim();
+
+            if (mapById.has(taskIdLower)) {
+              const aiCat = mapById.get(taskIdLower)!;
               return { ...task, urgent: aiCat.urgent, important: aiCat.important };
+            }
+            if (mapByText.has(taskTextLower)) {
+              const aiCat = mapByText.get(taskTextLower)!;
+              return { ...task, urgent: aiCat.urgent, important: aiCat.important };
+            }
+            for (const [keyText, aiCat] of mapByText.entries()) {
+              if (taskTextLower.includes(keyText) || keyText.includes(taskTextLower)) {
+                return { ...task, urgent: aiCat.urgent, important: aiCat.important };
+              }
             }
             return task;
           }));
@@ -1644,11 +1693,15 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, {}>((props, ref) => 
       </div>
 
       {/* Floating Canvas UI controls */}
-      <div className="absolute top-6 left-6 flex items-center gap-3 bg-card/85 backdrop-blur-md px-4 py-2.5 rounded-2xl border border-white/10 shadow-lg text-white pointer-events-auto">
-        <div className="flex items-center gap-1.5 border-r border-white/10 pr-3">
-          <Move size={14} className="text-primary" />
-          <span className="text-xs font-bold uppercase tracking-wider text-white/50">Infinite Canvas</span>
-        </div>
+      <div className="absolute top-6 left-6 flex items-center gap-3 bg-card/85 backdrop-blur-md px-4 py-2.5 rounded-2xl border border-white/10 shadow-lg text-white pointer-events-auto z-40">
+        <button
+          onClick={() => window.dispatchEvent(new Event("decdo-toggle-settings-drawer"))}
+          className="flex items-center gap-1.5 border-r border-white/10 pr-3 hover:text-primary transition-colors cursor-pointer group"
+          title="Toggle Control Center / Settings"
+        >
+          <Settings size={14} className="text-primary group-hover:rotate-45 transition-transform" />
+          <span className="text-xs font-bold uppercase tracking-wider text-white/70 group-hover:text-white">Settings</span>
+        </button>
         <div className="flex items-center gap-2 text-xs">
           <span>Zoom: <strong className="text-primary">{Math.round(zoom * 100)}%</strong></span>
           <span className="text-white/20">|</span>
@@ -1657,7 +1710,7 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, {}>((props, ref) => 
       </div>
 
       {/* Floating Action Box (Simulates AI Focus Hooks) */}
-      <div className="absolute top-6 right-6 flex items-center gap-2 bg-card/85 backdrop-blur-md px-3 py-2 rounded-2xl border border-white/10 shadow-lg pointer-events-auto">
+      <div className="absolute top-6 right-6 flex items-center gap-2 bg-card/85 backdrop-blur-md px-3 py-2 rounded-2xl border border-white/10 shadow-lg pointer-events-auto z-40">
         <div className="flex items-center gap-1.5 text-xs text-white/60 mr-2 pl-1">
           <Sparkles size={12} className="text-primary animate-pulse" />
           <span>AI Focus:</span>
@@ -1677,8 +1730,8 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, {}>((props, ref) => 
         ))}
       </div>
 
-      {/* Bottom Right Floating Zoom Buttons */}
-      <div className="absolute bottom-6 right-6 flex flex-col gap-1.5 bg-card/85 backdrop-blur-md p-1.5 rounded-2xl border border-white/10 shadow-lg pointer-events-auto">
+      {/* Bottom Right Floating Zoom Buttons & Settings Trigger */}
+      <div className="absolute bottom-6 right-6 flex flex-col gap-1.5 bg-card/85 backdrop-blur-md p-1.5 rounded-2xl border border-white/10 shadow-lg pointer-events-auto z-40">
         <button 
           onClick={zoomIn}
           className="h-8 w-8 rounded-xl hover:bg-white/5 flex items-center justify-center cursor-pointer transition-colors text-white/80 hover:text-white"
@@ -1701,10 +1754,25 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, {}>((props, ref) => 
         >
           <Maximize2 size={14} />
         </button>
+        <div className="border-t border-white/10 my-0.5 mx-1" />
+        <button 
+          onClick={() => window.dispatchEvent(new Event("decdo-toggle-settings-drawer"))}
+          className="h-8 w-8 rounded-xl hover:bg-white/5 flex items-center justify-center cursor-pointer transition-colors text-primary hover:text-white"
+          title="Open Settings Drawer"
+        >
+          <Settings size={16} />
+        </button>
       </div>
 
+      {/* Bug #5: Pinned task limit notification toast */}
+      {pinnedLimitToast && (
+        <div className="absolute bottom-24 left-1/2 -translate-x-1/2 bg-amber-500/20 border border-amber-400/40 text-amber-300 text-xs font-bold px-4 py-2 rounded-xl shadow-xl backdrop-blur-md pointer-events-none z-50 animate-pulse">
+          ⭐ {pinnedLimitToast}
+        </div>
+      )}
 
     </div>
+
   );
 });
 

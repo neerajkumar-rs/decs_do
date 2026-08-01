@@ -48,7 +48,18 @@ export function SettingsDrawer({ isOpen, onToggle }: SettingsDrawerProps) {
     if (savedBio) setUserBio(savedBio);
   }, []);
 
+  // Bug #7: Close drawer with Escape key for standard UX
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onToggle();
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [isOpen, onToggle]);
+
   const handleBioChange = (newBio: string) => {
+
     setUserBio(newBio);
     localStorage.setItem("decdo-user-bio", newBio);
     window.dispatchEvent(new CustomEvent("decdo-user-bio-updated", { detail: newBio }));
