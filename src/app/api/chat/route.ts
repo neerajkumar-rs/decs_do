@@ -85,6 +85,7 @@ Available Actions:
 20. { "type": "move_widget", "widgetType": "todo" | "pomodoro" | "agent-chat" | "media", "gridCol": 1 | 2, "gridRow": 1 | 2 } : Move a widget to another grid slot (use "media" for Ambient Player)
 21. { "type": "set_theme", "theme": "teal" | "blue" | "lavender" | "green" } : Set the workspace style theme
 22. { "type": "set_accent", "accent": "string" } : Set accent color (hex code like #ff0055)
+23. { "type": "clear_chat_history" } : Clear all conversation/chat history
 
 Current Workspace Context:
 --- Active Todo Tasks ---
@@ -109,25 +110,11 @@ User Intent Parsing Rules:
       parts: [{ text: m.text }]
     }));
 
-    const payload = {
-      contents,
-      systemInstruction: {
-        parts: [{ text: systemInstruction }]
-      },
-      tools: [
-        { googleSearch: {} }
-      ],
-      generationConfig: {
-        responseMimeType: "application/json",
-        maxOutputTokens: 2048
-      }
-    };
-
     const candidateModels = [
-      "gemini-3.5-flash",
       "gemini-2.5-flash",
       "gemini-2.0-flash",
-      "gemma-4-26b-a4b-it",
+      "gemini-1.5-flash-latest",
+      "gemini-1.5-pro",
       "gemini-1.5-flash"
     ];
 
@@ -136,12 +123,29 @@ User Intent Parsing Rules:
     let lastError = "";
 
     for (const modelName of candidateModels) {
+      const isGemma = modelName.toLowerCase().includes("gemma");
+      
+      const currentSystemInstruction = isGemma
+        ? `${systemInstruction}\n\nSTRICT GEMMA RAILGUARD: You MUST keep your "reply" field under 15 words (1 single short sentence max). Absolutely no long intros, explanations, or fluff. Keep it micro-brief.`
+        : systemInstruction;
+
+      const currentPayload = {
+        contents,
+        systemInstruction: {
+          parts: [{ text: currentSystemInstruction }]
+        },
+        generationConfig: {
+          responseMimeType: "application/json",
+          maxOutputTokens: isGemma ? 512 : 2048
+        }
+      };
+
       const url = `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${actualKey}`;
       try {
         const response = await fetch(url, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(payload)
+          body: JSON.stringify(currentPayload)
         });
 
         if (response.ok) {
@@ -214,6 +218,14 @@ User Intent Parsing Rules:
           reply: cleanFallback || responseText,
           actions: []
         };
+      }
+    }
+
+    // Double-railguard for Gemma: ensure reply is kept to 1 sentence if Gemma returned a lengthy text
+    if (successfulModel.toLowerCase().includes("gemma") && result.reply) {
+      const sentences = result.reply.split(/(?<=[.!?])\s+/);
+      if (sentences.length > 1) {
+        result.reply = sentences[0];
       }
     }
 

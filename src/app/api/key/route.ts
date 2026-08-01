@@ -23,9 +23,21 @@ export async function GET(request: Request) {
       return NextResponse.json({ error: "Profile lookup failed" }, { status: 500 });
     }
 
-    let plainKey = data?.gemini_key ? decrypt(data.gemini_key) : "";
+    let plainKey = "";
+    if (data?.gemini_key) {
+      plainKey = decrypt(data.gemini_key);
+      // If a stored key fails to decrypt (e.g. key was encrypted with a former secret),
+      // clean up the invalid ciphertext in DB to prevent log noise
+      if (!plainKey) {
+        supabase
+          .from("user_profiles")
+          .update({ gemini_key: null, updated_at: new Date().toISOString() })
+          .eq("id", user.id)
+          .then(() => {});
+      }
+    }
 
-    // Fall back to server environment variable if no profile key is set in DB
+    // Fall back to server environment variable if no valid profile key is set in DB
     if (!plainKey && process.env.GEMINI_API_KEY) {
       plainKey = process.env.GEMINI_API_KEY;
     }

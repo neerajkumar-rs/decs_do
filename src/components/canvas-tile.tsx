@@ -153,7 +153,7 @@ interface CanvasTileProps {
     autoStartBreaks: boolean,
     autoStartFocus: boolean
   ) => void;
-
+  onClearChatHistory?: () => void;
 }
 
 export function CanvasTile({
@@ -184,6 +184,7 @@ export function CanvasTile({
   onUpdatePomoDurations,
   onDeleteTodoTask,
   onDeleteAllTodoTasks,
+  onClearChatHistory,
 }: CanvasTileProps) {
   const currentSize = "medium" as string;
   
@@ -1519,7 +1520,20 @@ export function CanvasTile({
           <span className="text-[10px] font-extrabold text-white/90 truncate uppercase tracking-widest">{title}</span>
         </div>
 
-
+        {type === "agent-chat" && (
+          <button
+            onClick={(e) => {
+              e.stopPropagation();
+              if (onClearChatHistory) onClearChatHistory();
+              else window.dispatchEvent(new Event("decdo-clear-chat-history"));
+            }}
+            className="flex items-center gap-1.5 text-[9px] font-bold text-white/40 hover:text-red-400 bg-white/5 hover:bg-red-500/10 border border-white/5 hover:border-red-500/20 px-2.5 py-1 rounded-lg transition-colors cursor-pointer"
+            title="Clear Chat History"
+          >
+            <Trash2 size={11} />
+            <span>Clear Chat</span>
+          </button>
+        )}
       </div>
 
       {/* Widget Body Container */}
