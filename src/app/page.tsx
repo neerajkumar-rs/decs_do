@@ -15,6 +15,12 @@ export default function Home() {
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const canvasRef = useRef<InfiniteCanvasRef>(null);
 
+  useEffect(() => {
+    const handleToggleDrawer = () => setIsDrawerOpen(prev => !prev);
+    window.addEventListener("decdo-toggle-settings-drawer", handleToggleDrawer);
+    return () => window.removeEventListener("decdo-toggle-settings-drawer", handleToggleDrawer);
+  }, []);
+
   // Authentication State
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);

@@ -1,24 +1,24 @@
 "use client";
 
 import React, { useState, useRef, useEffect } from "react";
-import { 
-  Maximize2, 
-  Minimize2, 
-  Move, 
-  Play, 
-  Pause, 
-  RotateCcw, 
-  ListTodo, 
-  Circle, 
-  CheckCircle2, 
+import {
+  Maximize2,
+  Minimize2,
+  Move,
+  Play,
+  Pause,
+  RotateCcw,
+  ListTodo,
+  Circle,
+  CheckCircle2,
   ShieldAlert,
-  Bot, 
-  User, 
-  Sparkles, 
-  Check, 
-  Loader2, 
-  Plus, 
-  Clock, 
+  Bot,
+  User,
+  Sparkles,
+  Check,
+  Loader2,
+  Plus,
+  Clock,
   CheckSquare,
   Flame,
   Star,
@@ -38,79 +38,52 @@ import {
 interface Track {
   title: string;
   artist: string;
-  url: string;
-  duration: number; // in seconds
+  youtubeId: string;
 }
 
 interface Playlist {
   id: string;
   title: string;
-  cover: string;
+  cover?: string;
   tracks: Track[];
 }
 
+const getYoutubeThumbnail = (youtubeId: string) => `https://img.youtube.com/vi/${youtubeId}/hqdefault.jpg`;
+
 const PLAYLISTS: Playlist[] = [
   {
-    id: "study-lofi",
-    title: "Lofi Study Beats",
-    cover: "https://images.unsplash.com/photo-1518609878373-06d740f60d8b?w=150&q=80",
+    id: "brainwash-lofi",
+    title: "Brainwash Lofi (Binaural)",
     tracks: [
-      { title: "Morning Reflection", artist: "Lofi Study", url: "https://www.soundhelix.com/examples/mp3/SoundHelix-Song-1.mp3", duration: 372 },
-      { title: "Midnight Tea", artist: "Chill Beats", url: "https://www.soundhelix.com/examples/mp3/SoundHelix-Song-2.mp3", duration: 423 },
-      { title: "Warm Cozy Blanket", artist: "Lofi Study", url: "https://www.soundhelix.com/examples/mp3/SoundHelix-Song-3.mp3", duration: 302 },
-      { title: "Late Night Coding", artist: "Lofi Study", url: "https://www.soundhelix.com/examples/mp3/SoundHelix-Song-11.mp3", duration: 280 },
-      { title: "Lazy Afternoon", artist: "Chill Beats", url: "https://www.soundhelix.com/examples/mp3/SoundHelix-Song-12.mp3", duration: 350 },
+      { title: "432Hz Brainwash Lofi Study", artist: "Brainy Audio", youtubeId: "WPni755-Krg" },
+      { title: "Alpha Wave Deep Focus", artist: "Binaural Beats", youtubeId: "2OEL4P1rqa0" },
+      { title: "Gamma Memory Boost", artist: "Brainwave Sync", youtubeId: "36YnV9STBqc" },
     ]
   },
   {
-    id: "deep-focus",
-    title: "Deep Focus Ambient",
-    cover: "https://images.unsplash.com/photo-1446776811953-b23d57bd21aa?w=150&q=80",
+    id: "brown-noise",
+    title: "Brown Noise (Deep Focus)",
     tracks: [
-      { title: "Stardust Whispers", artist: "Nebula", url: "https://www.soundhelix.com/examples/mp3/SoundHelix-Song-4.mp3", duration: 502 },
-      { title: "Deep Forest Stream", artist: "Nature Sounds", url: "https://www.soundhelix.com/examples/mp3/SoundHelix-Song-5.mp3", duration: 360 },
-      { title: "Cosmic Resonance", artist: "Nebula", url: "https://www.soundhelix.com/examples/mp3/SoundHelix-Song-6.mp3", duration: 440 },
-      { title: "Weightless Clouds", artist: "Deep Space", url: "https://www.soundhelix.com/examples/mp3/SoundHelix-Song-13.mp3", duration: 480 },
-    ]
-  },
-  {
-    id: "synthwave",
-    title: "Synthwave Focus",
-    cover: "https://images.unsplash.com/photo-1508700115892-45ecd05ae2ad?w=150&q=80",
-    tracks: [
-      { title: "Cyber Sunset", artist: "Retro Runner", url: "https://www.soundhelix.com/examples/mp3/SoundHelix-Song-7.mp3", duration: 320 },
-      { title: "Neon Grid Speedrun", artist: "Synthwave Boy", url: "https://www.soundhelix.com/examples/mp3/SoundHelix-Song-8.mp3", duration: 290 },
-      { title: "Laser Grid Horizon", artist: "Retro Runner", url: "https://www.soundhelix.com/examples/mp3/SoundHelix-Song-14.mp3", duration: 335 },
+      { title: "Pure Brown Noise 10 Hours", artist: "Deep Noise Shield", youtubeId: "RqzGzwTY-6w" },
+      { title: "Airplane Cabin Heavy Rumble", artist: "Sound Shield Pro", youtubeId: "t3W8dK-cMh0" },
+      { title: "Sub-Bass Cosmic Hum", artist: "Nebula Audio", youtubeId: "hXn3kS1Vq3M" },
     ]
   },
   {
     id: "rainy-study",
     title: "Rainy Day Study",
-    cover: "https://images.unsplash.com/photo-1534274988757-a28bf1a57c17?w=150&q=80",
     tracks: [
-      { title: "Window Drops", artist: "Rain Lofi", url: "https://www.soundhelix.com/examples/mp3/SoundHelix-Song-9.mp3", duration: 250 },
-      { title: "Foggy Glass Coffee", artist: "Rain Lofi", url: "https://www.soundhelix.com/examples/mp3/SoundHelix-Song-10.mp3", duration: 345 },
-      { title: "Cozy Cafe Rain", artist: "Rain Lofi", url: "https://www.soundhelix.com/examples/mp3/SoundHelix-Song-15.mp3", duration: 295 },
+      { title: "Rainy Night Coffee Shop Lofi", artist: "Lofi Cafe", youtubeId: "lTRiuFIWV54" },
+      { title: "Cozy Fireside Thunderstorm", artist: "Nature Lofi", youtubeId: "nDq6TstdEi8" },
+      { title: "Tokyo Rain Lofi Beats", artist: "Chillhop", youtubeId: "83M68x0iA4k" },
     ]
   },
   {
-    id: "classical-focus",
-    title: "Classical Focus",
-    cover: "https://images.unsplash.com/photo-1507838153414-b4b713384a76?w=150&q=80",
+    id: "synthwave",
+    title: "Synthwave Cyber Focus",
     tracks: [
-      { title: "Symphony of Minds", artist: "Bach Remix", url: "https://www.soundhelix.com/examples/mp3/SoundHelix-Song-16.mp3", duration: 412 },
-      { title: "Nocturne Dreams", artist: "Chopin Chill", url: "https://www.soundhelix.com/examples/mp3/SoundHelix-Song-1.mp3", duration: 328 },
-      { title: "Piano Chillout", artist: "Mozart Lofi", url: "https://www.soundhelix.com/examples/mp3/SoundHelix-Song-2.mp3", duration: 290 },
-    ]
-  },
-  {
-    id: "cafe-jazz",
-    title: "Cafe Background",
-    cover: "https://images.unsplash.com/photo-1554118811-1e0d58224f24?w=150&q=80",
-    tracks: [
-      { title: "Espresso Jazz", artist: "Bistro Band", url: "https://www.soundhelix.com/examples/mp3/SoundHelix-Song-3.mp3", duration: 245 },
-      { title: "Chilled Lounge", artist: "Bistro Band", url: "https://www.soundhelix.com/examples/mp3/SoundHelix-Song-4.mp3", duration: 310 },
-      { title: "Parisian Accordion", artist: "Cafe De Paris", url: "https://www.soundhelix.com/examples/mp3/SoundHelix-Song-5.mp3", duration: 280 },
+      { title: "Cyber Sunset Coding", artist: "Retro Runner", youtubeId: "4xDzrJKXOOY" },
+      { title: "Neon Grid Speedrun", artist: "Synthwave Boy", youtubeId: "2OEL4P1rqa0" },
     ]
   }
 ];
@@ -187,7 +160,7 @@ export function CanvasTile({
   onClearChatHistory,
 }: CanvasTileProps) {
   const currentSize = "medium" as string;
-  
+
   const [newTodoText, setNewTodoText] = useState("");
   const [isMounted, setIsMounted] = useState(false);
 
@@ -238,7 +211,7 @@ export function CanvasTile({
           if (typeof parsed.currentTrackIdx === "number") setCurrentTrackIdx(parsed.currentTrackIdx);
           if (typeof parsed.mediaVolume === "number") setMediaVolume(parsed.mediaVolume);
           if (typeof parsed.isMuted === "boolean") setIsMuted(parsed.isMuted);
-        } catch (e) {}
+        } catch (e) { }
       }
     };
 
@@ -250,7 +223,7 @@ export function CanvasTile({
           if (parsed.todoView === "list" || parsed.todoView === "matrix") {
             setTodoView(parsed.todoView);
           }
-        } catch (e) {}
+        } catch (e) { }
       }
     };
 
@@ -273,6 +246,60 @@ export function CanvasTile({
   const [mediaTime, setMediaTime] = useState(0);
   const [mediaVolume, setMediaVolume] = useState(0.7);
   const [isMuted, setIsMuted] = useState(false);
+  const [customInputUrl, setCustomInputUrl] = useState("");
+  const [customActiveYtId, setCustomActiveYtId] = useState<string | null>(null);
+  const [savedCustomLinks, setSavedCustomLinks] = useState<{ title: string; youtubeId: string }[]>([]);
+  const [customUrlError, setCustomUrlError] = useState(""); // Bug #4: tracks invalid URL error message
+
+
+  // Sync saved custom links from localStorage on mount
+  useEffect(() => {
+    if (type !== "media" || !isMounted) return;
+    const storedLinks = localStorage.getItem("decdo-custom-media-links");
+    if (storedLinks) {
+      try {
+        const parsed = JSON.parse(storedLinks);
+        if (Array.isArray(parsed)) setSavedCustomLinks(parsed);
+      } catch (e) { }
+    }
+  }, [type, isMounted]);
+
+  const handleApplyCustomUrl = (rawUrl: string) => {
+    if (!rawUrl || !rawUrl.trim()) return;
+    const clean = rawUrl.trim();
+    const ytMatch = clean.match(/(?:youtu\.be\/|(?:www\.|music\.)?youtube\.com\/(?:embed\/|v\/|watch\?v=|watch\?.+&v=))([\w-]{11})/);
+    if (ytMatch && ytMatch[1]) {
+      const ytId = ytMatch[1];
+      setCustomActiveYtId(ytId);
+      setIsPlayingMedia(true);
+
+      // Save custom link persistently if not already saved
+      if (!savedCustomLinks.some(link => link.youtubeId === ytId)) {
+        const newLink = { title: `Custom Stream ${savedCustomLinks.length + 1}`, youtubeId: ytId };
+        const updated = [newLink, ...savedCustomLinks];
+        setSavedCustomLinks(updated);
+        localStorage.setItem("decdo-custom-media-links", JSON.stringify(updated));
+        window.dispatchEvent(new CustomEvent("decdo-save-custom-media-links", { detail: updated }));
+      }
+      setCustomInputUrl("");
+      return;
+    }
+    // Bug #4: Invalid/non-YouTube URL — inform user instead of silently doing nothing
+    setCustomUrlError("Please paste a valid YouTube video or music URL.");
+    setTimeout(() => setCustomUrlError(""), 3000);
+  };
+
+
+  const handleRemoveSavedLink = (ytId: string, e: React.MouseEvent) => {
+    e.stopPropagation();
+    const updated = savedCustomLinks.filter(l => l.youtubeId !== ytId);
+    setSavedCustomLinks(updated);
+    localStorage.setItem("decdo-custom-media-links", JSON.stringify(updated));
+    window.dispatchEvent(new CustomEvent("decdo-save-custom-media-links", { detail: updated }));
+    if (customActiveYtId === ytId) {
+      setCustomActiveYtId(null);
+    }
+  };
 
   // Sync Media Player settings from localStorage on mount
   useEffect(() => {
@@ -285,7 +312,7 @@ export function CanvasTile({
         if (typeof parsed.currentTrackIdx === "number") setCurrentTrackIdx(parsed.currentTrackIdx);
         if (typeof parsed.mediaVolume === "number") setMediaVolume(parsed.mediaVolume);
         if (typeof parsed.isMuted === "boolean") setIsMuted(parsed.isMuted);
-      } catch (e) {}
+      } catch (e) { }
     }
   }, [type, isMounted]);
 
@@ -311,7 +338,7 @@ export function CanvasTile({
         if (parsed.todoView === "list" || parsed.todoView === "matrix") {
           setTodoView(parsed.todoView);
         }
-      } catch (e) {}
+      } catch (e) { }
     }
   }, [type, isMounted]);
 
@@ -321,7 +348,7 @@ export function CanvasTile({
     localStorage.setItem("decdo-todo-settings", JSON.stringify({ todoView }));
     window.dispatchEvent(new Event("decdo-todo-settings-changed"));
   }, [todoView, type, isMounted]);
-  
+
   const audioRef = useRef<HTMLAudioElement | null>(null);
 
   const handleNextTrack = () => {
@@ -335,62 +362,6 @@ export function CanvasTile({
     setCurrentTrackIdx((prev) => (prev - 1 + playlist.tracks.length) % playlist.tracks.length);
     setMediaTime(0);
   };
-
-  useEffect(() => {
-    if (type !== "media") return;
-    
-    if (!audioRef.current) {
-      audioRef.current = new Audio();
-    }
-    
-    const audio = audioRef.current;
-    
-    const updateTime = () => setMediaTime(audio.currentTime);
-    const handleEnded = () => {
-      const playlist = PLAYLISTS[selectedPlaylistIdx];
-      setCurrentTrackIdx((prev) => (prev + 1) % playlist.tracks.length);
-      setMediaTime(0);
-    };
-
-    audio.addEventListener("timeupdate", updateTime);
-    audio.addEventListener("ended", handleEnded);
-
-    return () => {
-      audio.removeEventListener("timeupdate", updateTime);
-      audio.removeEventListener("ended", handleEnded);
-    };
-  }, [type, selectedPlaylistIdx]);
-
-  useEffect(() => {
-    if (type !== "media" || !audioRef.current) return;
-    
-    const audio = audioRef.current;
-    const currentTrack = PLAYLISTS[selectedPlaylistIdx].tracks[currentTrackIdx];
-    
-    if (audio.src !== currentTrack.url) {
-      audio.src = currentTrack.url;
-      audio.load();
-      if (isPlayingMedia) {
-        audio.play().catch(err => console.log("Audio playback error:", err));
-      }
-    }
-  }, [type, selectedPlaylistIdx, currentTrackIdx]);
-
-  useEffect(() => {
-    if (type !== "media" || !audioRef.current) return;
-    const audio = audioRef.current;
-    audio.volume = isMuted ? 0 : mediaVolume;
-  }, [type, mediaVolume, isMuted]);
-
-  useEffect(() => {
-    if (type !== "media" || !audioRef.current) return;
-    const audio = audioRef.current;
-    if (isPlayingMedia) {
-      audio.play().catch(err => console.log("Audio play error:", err));
-    } else {
-      audio.pause();
-    }
-  }, [type, isPlayingMedia]);
 
   useEffect(() => {
     if (type !== "media") return;
@@ -527,22 +498,22 @@ export function CanvasTile({
         <div className="flex flex-col justify-between h-full py-1.5 px-2 text-white">
           <div className="flex justify-between items-center border-b border-white/5 pb-2 mb-2 flex-shrink-0">
             <span className="text-xs font-bold text-white/60 uppercase tracking-widest">Timer Configurations</span>
-            <button 
+            <button
               onClick={() => setShowPomoSettings(false)}
               className="text-[10px] font-extrabold text-primary hover:underline cursor-pointer"
             >
               Back
             </button>
           </div>
-          
+
           <div className="flex-1 overflow-y-auto scrollbar-none pr-1 space-y-3.5 text-xs">
             {/* Durations Group */}
             <div className="space-y-2 bg-white/5 p-2.5 rounded-xl border border-white/5">
               <span className="text-[9px] text-white/40 uppercase font-black tracking-wider block">Session Durations (Mins)</span>
-              
+
               <div className="flex justify-between items-center gap-2">
                 <span className="text-white/60 text-[11px]">Focus:</span>
-                <input 
+                <input
                   type="number" min="1" max="120" value={focusMins}
                   onChange={(e) => setFocusMins(Number(e.target.value))}
                   className="w-14 bg-black/35 border border-white/10 px-1.5 py-1 rounded text-center text-xs outline-none focus:border-primary/50 text-white"
@@ -551,7 +522,7 @@ export function CanvasTile({
 
               <div className="flex justify-between items-center gap-2">
                 <span className="text-white/60 text-[11px]">Short Break:</span>
-                <input 
+                <input
                   type="number" min="1" max="60" value={breakMins}
                   onChange={(e) => setBreakMins(Number(e.target.value))}
                   className="w-14 bg-black/35 border border-white/10 px-1.5 py-1 rounded text-center text-xs outline-none focus:border-primary/50 text-white"
@@ -560,7 +531,7 @@ export function CanvasTile({
 
               <div className="flex justify-between items-center gap-2">
                 <span className="text-white/60 text-[11px]">Long Break:</span>
-                <input 
+                <input
                   type="number" min="1" max="60" value={longBreakMins}
                   onChange={(e) => setLongBreakMins(Number(e.target.value))}
                   className="w-14 bg-black/35 border border-white/10 px-1.5 py-1 rounded text-center text-xs outline-none focus:border-primary/50 text-white"
@@ -573,7 +544,7 @@ export function CanvasTile({
               <span className="text-[9px] text-white/40 uppercase font-black tracking-wider block">Interval Cycles</span>
               <div className="flex justify-between items-center gap-2">
                 <span className="text-white/60 text-[11px]">Cycles before Long Break:</span>
-                <input 
+                <input
                   type="number" min="1" max="12" value={longBreakInterval}
                   onChange={(e) => setLongBreakInterval(Number(e.target.value))}
                   className="w-14 bg-black/35 border border-white/10 px-1.5 py-1 rounded text-center text-xs outline-none focus:border-primary/50 text-white"
@@ -586,7 +557,7 @@ export function CanvasTile({
               <span className="text-[9px] text-white/40 uppercase font-black tracking-wider block">Automations</span>
               <div className="flex justify-between items-center">
                 <span className="text-white/60 text-[11px]">Auto-start Breaks:</span>
-                <input 
+                <input
                   type="checkbox" checked={autoStartBreaks}
                   onChange={(e) => setAutoStartBreaks(e.target.checked)}
                   className="accent-primary h-3.5 w-3.5 bg-black/25 border-white/10 rounded cursor-pointer"
@@ -594,7 +565,7 @@ export function CanvasTile({
               </div>
               <div className="flex justify-between items-center">
                 <span className="text-white/60 text-[11px]">Auto-start Focus:</span>
-                <input 
+                <input
                   type="checkbox" checked={autoStartFocus}
                   onChange={(e) => setAutoStartFocus(e.target.checked)}
                   className="accent-primary h-3.5 w-3.5 bg-black/25 border-white/10 rounded cursor-pointer"
@@ -619,13 +590,12 @@ export function CanvasTile({
                         parsed.animationType = t;
                         localStorage.setItem("decdo-pomo-settings", JSON.stringify(parsed));
                         window.dispatchEvent(new Event("decdo-pomo-settings-changed"));
-                      } catch (e) {}
+                      } catch (e) { }
                     }}
-                    className={`py-1 text-[9px] font-bold rounded cursor-pointer transition-colors capitalize ${
-                      animationType === t 
-                        ? "bg-primary text-primary-foreground font-black" 
-                        : "text-white/60 hover:text-white"
-                    }`}
+                    className={`py-1 text-[9px] font-bold rounded cursor-pointer transition-colors capitalize ${animationType === t
+                      ? "bg-primary text-primary-foreground font-black"
+                      : "text-white/60 hover:text-white"
+                      }`}
                   >
                     {t === "ring" ? "Ring" : t === "water" ? "Glass" : "Tree"}
                   </button>
@@ -633,7 +603,7 @@ export function CanvasTile({
               </div>
             </div>
           </div>
-          
+
           <button
             onClick={() => {
               onUpdatePomoDurations?.(
@@ -669,14 +639,15 @@ export function CanvasTile({
       const visualSizeClass = isStretched ? "w-44 h-44" : "w-28 h-28";
 
       if (animationType === "water") {
-        const liquidColor = mode === "focus" 
-          ? "from-amber-500/80 to-amber-400/40" 
-          : mode === "break" 
-            ? "from-green-500/80 to-green-400/40" 
+        const liquidColor = mode === "focus"
+          ? "from-amber-500/80 to-amber-400/40"
+          : mode === "break"
+            ? "from-green-500/80 to-green-400/40"
             : "from-blue-500/80 to-blue-400/40";
         return (
           <div className="relative flex flex-col items-center justify-center h-full">
-            <style dangerouslySetInnerHTML={{__html: `
+            <style dangerouslySetInnerHTML={{
+              __html: `
               @keyframes wave-move {
                 0% { transform: translateX(0); }
                 100% { transform: translateX(-50%); }
@@ -686,7 +657,7 @@ export function CanvasTile({
               }
             `}} />
             <div className={`relative ${visualSizeClass} border-2 border-white/20 rounded-b-2xl overflow-hidden bg-white/5 flex items-end shadow-inner`}>
-              <div 
+              <div
                 className={`absolute bottom-0 left-0 right-0 w-full bg-gradient-to-t ${liquidColor} transition-all duration-500`}
                 style={{ height: `${progress * 100}%` }}
               >
@@ -799,21 +770,20 @@ export function CanvasTile({
         <div className="relative flex justify-center items-center">
           <svg className={`${visualSizeClass} transform -rotate-90`}>
             <circle cx={ringCenter} cy={ringCenter} r={ringRadius} className="stroke-white/5 fill-transparent" strokeWidth="6" />
-            <circle 
-              cx={ringCenter} 
-              cy={ringCenter} 
-              r={ringRadius} 
-              className={`fill-transparent transition-all duration-300 ${
-                mode === "focus" 
-                  ? "stroke-amber-500" 
-                  : mode === "break" 
-                    ? "stroke-green-500" 
-                    : "stroke-blue-500"
-              }`}
-              strokeWidth="6" 
-              strokeDasharray={ringCircum} 
-              strokeDashoffset={ringCircum * (1 - percent)} 
-              strokeLinecap="round" 
+            <circle
+              cx={ringCenter}
+              cy={ringCenter}
+              r={ringRadius}
+              className={`fill-transparent transition-all duration-300 ${mode === "focus"
+                ? "stroke-amber-500"
+                : mode === "break"
+                  ? "stroke-green-500"
+                  : "stroke-blue-500"
+                }`}
+              strokeWidth="6"
+              strokeDasharray={ringCircum}
+              strokeDashoffset={ringCircum * (1 - percent)}
+              strokeLinecap="round"
             />
           </svg>
           <div className="absolute flex flex-col items-center justify-center">
@@ -834,7 +804,7 @@ export function CanvasTile({
             </span>
             <span className="text-4xl font-black mt-0.5 tracking-tight text-white">{formatTime(timeRemaining)}</span>
           </div>
-          
+
           <div className="flex items-center gap-1.5">
             <button
               onClick={() => setShowPomoSettings(true)}
@@ -843,11 +813,10 @@ export function CanvasTile({
             >
               <Settings size={12} />
             </button>
-            <span className={`text-[9px] uppercase font-black tracking-wider border px-2 py-0.5 rounded-full transition-all ${
-              isRunning 
-                ? "bg-primary/15 text-primary border-primary/20 animate-pulse" 
-                : "bg-white/5 text-white/40 border-white/10"
-            }`}>
+            <span className={`text-[9px] uppercase font-black tracking-wider border px-2 py-0.5 rounded-full transition-all ${isRunning
+              ? "bg-primary/15 text-primary border-primary/20 animate-pulse"
+              : "bg-white/5 text-white/40 border-white/10"
+              }`}>
               {isRunning ? "Running" : "Paused"}
             </span>
           </div>
@@ -898,14 +867,14 @@ export function CanvasTile({
 
         {/* Controls Start/Stop (PDF: start, stop buttons) */}
         <div className="flex gap-1.5 mt-3 px-1 flex-shrink-0">
-          <button 
+          <button
             onClick={handlePlayPause}
             className="flex-1 py-2 bg-primary text-primary-foreground text-xs font-bold rounded-xl flex items-center justify-center gap-1.5 cursor-pointer hover:bg-primary/95 transition-colors"
           >
             {isRunning ? <Pause size={12} /> : <Play size={12} />}
             <span>{isRunning ? "Pause" : "Start"}</span>
           </button>
-          <button 
+          <button
             onClick={handleReset}
             className="h-8 w-8 rounded-xl border border-white/10 flex items-center justify-center hover:bg-white/5 cursor-pointer text-white/60 hover:text-white transition-colors"
           >
@@ -932,14 +901,13 @@ export function CanvasTile({
     const renderTaskRow = (t: TodoTask) => {
       const isPomoActive = t.id === activePomoTaskId;
       return (
-        <div 
+        <div
           key={t.id}
-          className={`flex items-center justify-between bg-white/5 border border-white/5 hover:border-white/10 px-2.5 py-1.5 rounded-xl text-xs transition-all ${
-            t.completed ? "opacity-45" : ""
-          }`}
+          className={`flex items-center justify-between bg-white/5 border border-white/5 hover:border-white/10 px-2.5 py-1.5 rounded-xl text-xs transition-all ${t.completed ? "opacity-45" : ""
+            }`}
         >
           <div className="flex items-center gap-2 min-w-0 flex-1">
-            <button 
+            <button
               onClick={() => onToggleTodoTask?.(t.id)}
               className="text-white/40 hover:text-white transition-colors cursor-pointer flex-shrink-0"
             >
@@ -949,12 +917,12 @@ export function CanvasTile({
                 <Circle size={14} className="text-white/30 hover:border-primary/50" />
               )}
             </button>
-            
+
             <div className="flex flex-col min-w-0 flex-1">
               <span className={`truncate text-white font-medium ${t.completed ? "line-through text-white/40" : ""}`}>
                 {t.text}
               </span>
-              
+
               {isPomoActive && (
                 <span className="flex items-center gap-1 text-[9px] text-primary font-bold mt-0.5 animate-pulse">
                   <Clock size={9} />
@@ -968,9 +936,8 @@ export function CanvasTile({
           <div className="flex items-center gap-1 ml-2 flex-shrink-0" onClick={(e) => e.stopPropagation()}>
             <button
               onClick={() => onToggleTodoAttribute?.(t.id, "pinned")}
-              className={`p-1 rounded hover:bg-white/5 transition-colors cursor-pointer ${
-                t.pinned ? "text-amber-400" : "text-white/20 hover:text-white/40"
-              }`}
+              className={`p-1 rounded hover:bg-white/5 transition-colors cursor-pointer ${t.pinned ? "text-amber-400" : "text-white/20 hover:text-white/40"
+                }`}
               title={t.pinned ? "Unpin task" : "Pin to Top 3 Priorities"}
             >
               <Star size={11} fill={t.pinned ? "currentColor" : "none"} />
@@ -978,9 +945,8 @@ export function CanvasTile({
 
             <button
               onClick={() => onToggleTodoAttribute?.(t.id, "important")}
-              className={`p-1 rounded hover:bg-white/5 transition-colors cursor-pointer ${
-                t.important ? "text-orange-400" : "text-white/20 hover:text-white/40"
-              }`}
+              className={`p-1 rounded hover:bg-white/5 transition-colors cursor-pointer ${t.important ? "text-orange-400" : "text-white/20 hover:text-white/40"
+                }`}
               title="Toggle Important"
             >
               <ShieldAlert size={11} />
@@ -988,9 +954,8 @@ export function CanvasTile({
 
             <button
               onClick={() => onToggleTodoAttribute?.(t.id, "urgent")}
-              className={`p-1 rounded hover:bg-white/5 transition-colors cursor-pointer ${
-                t.urgent ? "text-red-400" : "text-white/20 hover:text-white/40"
-              }`}
+              className={`p-1 rounded hover:bg-white/5 transition-colors cursor-pointer ${t.urgent ? "text-red-400" : "text-white/20 hover:text-white/40"
+                }`}
               title="Toggle Urgent"
             >
               <Flame size={11} />
@@ -1011,17 +976,22 @@ export function CanvasTile({
     const renderMatrixItem = (t: TodoTask) => {
       const isPomoActive = t.id === activePomoTaskId;
       return (
-        <div 
+        <div
           key={t.id}
           onClick={() => onToggleTodoTask?.(t.id)}
-          className="flex items-center justify-between bg-white/5 hover:bg-white/10 px-2 py-1.5 rounded-lg cursor-pointer transition-all border border-transparent hover:border-white/5 text-[10px]"
+          className="flex items-center justify-between bg-white/5 hover:bg-white/10 px-2 py-1.5 rounded-lg cursor-pointer transition-all border border-transparent hover:border-white/10 text-[10px] group"
         >
           <span className="truncate text-white font-medium flex-1 pr-1">
             {t.text}
           </span>
-          {isPomoActive && (
-            <Clock size={8} className="text-primary animate-pulse flex-shrink-0" />
-          )}
+          <div className="flex items-center gap-1 flex-shrink-0">
+            {isPomoActive && (
+              <Clock size={8} className="text-primary animate-pulse" />
+            )}
+            <span title="AI Categorized Priority">
+              <Sparkles size={8} className="text-primary/60 group-hover:text-primary transition-colors" />
+            </span>
+          </div>
         </div>
       );
     };
@@ -1049,33 +1019,36 @@ export function CanvasTile({
           <div className="flex items-center gap-1 bg-white/5 p-0.5 rounded-lg border border-white/10">
             <button
               onClick={() => setTodoView("list")}
-              className={`px-2 py-1 rounded-md flex items-center gap-1 cursor-pointer transition-all ${
-                todoView === "list" ? "bg-primary text-primary-foreground font-black" : "text-white/50 hover:text-white"
-              }`}
+              className={`px-2 py-1 rounded-md flex items-center gap-1 cursor-pointer transition-all ${todoView === "list" ? "bg-primary text-primary-foreground font-black" : "text-white/50 hover:text-white"
+                }`}
             >
               <List size={10} />
               <span>List</span>
             </button>
             <button
-              onClick={async () => {
-                if (todoView !== "matrix") {
-                  setIsClassifying(true);
-                  await onAutoTagTasks?.();
-                  setTimeout(() => {
-                    setIsClassifying(false);
-                    setTodoView("matrix");
-                  }, 1200);
-                }
-              }}
-              className={`px-2 py-1 rounded-md flex items-center gap-1 cursor-pointer transition-all ${
-                todoView === "matrix" ? "bg-primary text-primary-foreground font-black" : "text-white/50 hover:text-white"
-              }`}
+              onClick={() => setTodoView("matrix")}
+              className={`px-2 py-1 rounded-md flex items-center gap-1 cursor-pointer transition-all ${todoView === "matrix" ? "bg-primary text-primary-foreground font-black" : "text-white/50 hover:text-white"
+                }`}
             >
               <LayoutGrid size={10} />
               <span>Matrix</span>
             </button>
           </div>
           <div className="flex items-center gap-2">
+            {todoTasks.length > 0 && (
+              <button
+                onClick={async () => {
+                  setIsClassifying(true);
+                  await onAutoTagTasks?.();
+                  setIsClassifying(false);
+                }}
+                className="px-2 py-0.5 rounded border border-primary/30 bg-primary/10 text-primary font-extrabold hover:bg-primary/20 transition-all cursor-pointer text-[9px] uppercase tracking-wider flex items-center gap-1"
+                title="Re-run AI Task Categorization using your Personal Bio context"
+              >
+                <Sparkles size={10} className="animate-pulse" />
+                <span>AI Tag</span>
+              </button>
+            )}
             <span className="text-primary font-bold">Total: {todoTasks.length} Tasks</span>
             {todoTasks.length > 0 && (
               <button
@@ -1217,9 +1190,9 @@ export function CanvasTile({
 
         {/* Input creation form */}
         <form onSubmit={handleAddTodo} className="flex gap-1.5 mt-auto pt-2 border-t border-white/5 flex-shrink-0">
-          <input 
-            type="text" 
-            placeholder="Add new task..." 
+          <input
+            type="text"
+            placeholder="Add new task..."
             value={newTodoText}
             onChange={(e) => setNewTodoText(e.target.value)}
             className="flex-1 bg-white/5 border border-white/10 px-2.5 py-1.5 rounded-lg text-xs outline-none focus:border-primary/50 text-white placeholder-white/20"
@@ -1263,11 +1236,10 @@ export function CanvasTile({
                   </div>
                 )}
                 <div className="flex flex-col max-w-[80%]">
-                  <div className={`text-xs px-3.5 py-2.5 rounded-2xl leading-relaxed ${
-                    msg.sender === "user" 
-                      ? "bg-primary text-primary-foreground font-semibold rounded-tr-none shadow-md shadow-primary/5 theme-transition" 
-                      : "bg-white/5 border border-white/5 text-white/90 rounded-tl-none"
-                  }`}>
+                  <div className={`text-xs px-3.5 py-2.5 rounded-2xl leading-relaxed ${msg.sender === "user"
+                    ? "bg-primary text-primary-foreground font-semibold rounded-tr-none shadow-md shadow-primary/5 theme-transition"
+                    : "bg-white/5 border border-white/5 text-white/90 rounded-tl-none"
+                    }`}>
                     {msg.text || (msg.isTyping && (
                       <div className="flex items-center gap-1.5 text-white/50">
                         <Loader2 size={11} className="animate-spin" />
@@ -1278,8 +1250,8 @@ export function CanvasTile({
                   {/* Timestamp & Model Badge */}
                   <div className={`flex items-center gap-1.5 mt-1 px-1 text-[8px] text-white/30 ${msg.sender === "user" ? "justify-end" : "justify-start"}`}>
                     <span>
-                      {isMounted 
-                        ? new Date(msg.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) 
+                      {isMounted
+                        ? new Date(msg.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })
                         : ""}
                     </span>
                     {msg.sender === "ai" && (
@@ -1310,183 +1282,286 @@ export function CanvasTile({
   const renderMediaContent = () => {
     const playlist = PLAYLISTS[selectedPlaylistIdx];
     const track = playlist.tracks[currentTrackIdx];
-    const trackDuration = track.duration;
+    const isStretchedMedia = height > 500;
 
-    const formatTime = (time: number) => {
-      const mins = Math.floor(time / 60);
-      const secs = Math.floor(time % 60);
-      return `${mins}:${secs < 10 ? "0" : ""}${secs}`;
-    };
+    const activeYtId = customActiveYtId || track.youtubeId;
+    const activeCustomObj = savedCustomLinks.find(l => l.youtubeId === customActiveYtId);
+    const coverArtUrl = getYoutubeThumbnail(activeYtId);
+
+    const displayTitle = customActiveYtId ? (activeCustomObj?.title || "Personal Track") : track.title;
+    const displayArtist = customActiveYtId ? "My Account • Personalized Audio" : `${track.artist} • ${playlist.title}`;
 
     if (currentSize === "small") {
       return (
-        <div className="flex flex-col h-full justify-between p-1 text-white gap-2 select-none">
-          <div className="flex items-center gap-3">
-            <img 
-              src={playlist.cover} 
-              alt={playlist.title} 
+        <div className="flex flex-col h-full justify-between p-1 text-white gap-2 select-none relative overflow-hidden">
+          <div className="flex items-center gap-3 relative z-10">
+            <img
+              src={coverArtUrl}
+              alt={displayTitle}
               className="w-14 h-14 rounded-lg object-cover shadow-md border border-white/10"
             />
             <div className="flex-1 min-w-0">
-              <div className="text-xs font-bold truncate text-primary">{track.title}</div>
-              <div className="text-[10px] text-white/50 truncate font-semibold">{track.artist}</div>
+              <div className="text-xs font-bold truncate text-primary">{displayTitle}</div>
+              <div className="text-[10px] text-white/50 truncate font-semibold">{displayArtist}</div>
             </div>
           </div>
-          
-          <div className="flex items-center justify-between bg-white/5 px-2.5 py-1.5 rounded-lg border border-white/5">
-            <button 
-              onClick={handlePrevTrack} 
+
+          <div className="flex items-center justify-between bg-white/5 px-2.5 py-1.5 rounded-lg border border-white/5 relative z-10">
+            <button
+              onClick={() => {
+                setCustomActiveYtId(null);
+                handlePrevTrack();
+              }}
               className="text-white/60 hover:text-white transition-colors cursor-pointer"
             >
               <SkipBack size={14} />
             </button>
-            <button 
-              onClick={() => setIsPlayingMedia(!isPlayingMedia)} 
+            <button
+              onClick={() => setIsPlayingMedia(!isPlayingMedia)}
               className="w-7 h-7 bg-primary text-primary-foreground rounded-full flex items-center justify-center hover:scale-105 transition-all cursor-pointer"
             >
               {isPlayingMedia ? <Pause size={12} fill="currentColor" /> : <Play size={12} fill="currentColor" className="ml-0.5" />}
             </button>
-            <button 
-              onClick={handleNextTrack} 
+            <button
+              onClick={() => {
+                setCustomActiveYtId(null);
+                handleNextTrack();
+              }}
               className="text-white/60 hover:text-white transition-colors cursor-pointer"
             >
               <SkipForward size={14} />
             </button>
           </div>
+
+          {/* Hidden YouTube audio player iframe */}
+          <div className="w-0 h-0 opacity-0 overflow-hidden pointer-events-none absolute left-[-9999px]">
+            {isPlayingMedia && (
+              <iframe
+                src={`https://www.youtube-nocookie.com/embed/${activeYtId}?autoplay=1&enablejsapi=1`}
+                title="Audio Stream"
+                allow="autoplay"
+              />
+            )}
+          </div>
         </div>
       );
     }
 
-    const isStretchedMedia = height > 500;
-
     return (
-      <div className="flex flex-col h-full text-white min-h-0 select-none">
-        {/* Top part (60% height) */}
-        <div className="h-[60%] flex gap-4 bg-white/5 p-3 rounded-xl border border-white/5 items-center flex-shrink-0">
-          {/* Left cover art */}
-          <div className="relative flex-shrink-0">
-            <img 
-              src={playlist.cover} 
-              alt={playlist.title} 
-              className={`${isStretchedMedia ? "w-28 h-28" : "w-24 h-24"} rounded-xl object-cover shadow-lg border border-white/10 transition-transform duration-500`}
-            />
-            <div className="absolute inset-0 rounded-xl bg-gradient-to-t from-black/60 to-transparent pointer-events-none flex items-end justify-center pb-1">
-              <Music size={12} className="text-white/75 animate-bounce" style={{ animationDelay: '0.2s' }} />
-            </div>
+      <div className="flex flex-col h-full text-white min-h-0 select-none gap-2">
+        {/* Personalized Custom Link Input Bar */}
+        <div className="flex items-center gap-1.5 bg-black/40 border border-white/10 px-2 py-1 rounded-lg flex-shrink-0">
+          <input
+            type="text"
+            placeholder="Paste YouTube audio or playlist link..."
+            value={customInputUrl}
+            onChange={(e) => setCustomInputUrl(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") handleApplyCustomUrl(customInputUrl);
+            }}
+            className="bg-transparent text-[11px] text-white/90 placeholder-white/40 focus:outline-none flex-1 font-mono"
+          />
+          <button
+            onClick={() => handleApplyCustomUrl(customInputUrl)}
+            className="text-[10px] font-bold text-primary bg-primary/10 hover:bg-primary/20 border border-primary/20 px-2 py-0.5 rounded transition-colors cursor-pointer flex-shrink-0"
+          >
+            + Add Track
+          </button>
+          {customActiveYtId && (
+            <>
+              <button
+                onClick={(e) => handleRemoveSavedLink(customActiveYtId, e)}
+                className="text-[10px] font-bold text-red-400 bg-red-500/10 hover:bg-red-500/20 border border-red-500/20 px-2 py-0.5 rounded transition-colors cursor-pointer flex-shrink-0 flex items-center gap-1"
+                title="Remove this track from my account"
+              >
+                <Trash2 size={10} />
+                Remove Track
+              </button>
+              <button
+                onClick={() => setCustomActiveYtId(null)}
+                className="text-[10px] font-bold text-white/70 bg-white/10 hover:bg-white/20 border border-white/10 px-1.5 py-0.5 rounded transition-colors cursor-pointer flex-shrink-0"
+              >
+                Reset
+              </button>
+            </>
+          )}
+        </div>
+
+        {/* Bug #4: Error feedback for invalid URL input */}
+        {customUrlError && (
+          <div className="text-[10px] text-red-400 font-bold px-2 py-0.5 bg-red-500/10 border border-red-500/20 rounded-lg flex-shrink-0 animate-pulse">
+            {customUrlError}
           </div>
+        )}
 
-          {/* Right controls */}
-          <div className="flex-1 min-w-0 flex flex-col justify-between h-full py-1">
-            <div className="min-w-0">
-              <div className={`${isStretchedMedia ? "text-base" : "text-sm"} font-black tracking-tight truncate text-primary`}>{track.title}</div>
-              <div className={`${isStretchedMedia ? "text-xs" : "text-[11px]"} text-white/50 truncate font-semibold`}>{track.artist} • {playlist.title}</div>
-            </div>
 
-            {/* Progress Slider */}
-            <div className="flex flex-col gap-1 my-1">
-              <input 
-                type="range"
-                min={0}
-                max={trackDuration}
-                value={mediaTime}
-                onChange={(e) => {
-                  const val = Number(e.target.value);
-                  setMediaTime(val);
-                  if (audioRef.current) {
-                    audioRef.current.currentTime = val;
-                  }
+        <div className="flex-1 min-h-0 px-4 py-2.5 rounded-2xl border border-white/10 flex items-center justify-center relative overflow-hidden bg-black/50 shadow-inner">
+          {/* Lowered Blur Background Ambient Live YouTube Thumbnail */}
+          <img
+            src={coverArtUrl}
+            alt=""
+            onError={(e) => {
+              (e.target as HTMLImageElement).src = `https://img.youtube.com/vi/${activeYtId}/0.jpg`;
+            }}
+            className="absolute inset-0 w-full h-full object-cover filter blur-sm opacity-15 scale-105 pointer-events-none transition-all duration-700"
+          />
+
+          {/* Unified Centered Layout Block */}
+          <div className="flex items-center justify-center gap-5 z-10 max-w-full px-2">
+            {/* Front Live Thumbnail Image */}
+            <div className="relative flex-shrink-0">
+              <img
+                src={coverArtUrl}
+                alt={displayTitle}
+                onError={(e) => {
+                  (e.target as HTMLImageElement).src = `https://img.youtube.com/vi/${activeYtId}/0.jpg`;
                 }}
-                className="w-full h-1 bg-white/10 rounded-lg appearance-none cursor-pointer accent-primary"
+                className={`${isStretchedMedia ? "w-24 h-24" : "w-22 h-22"} rounded-2xl object-cover shadow-2xl border border-white/20 transition-transform duration-500 hover:scale-105`}
               />
-              <div className="flex justify-between text-[9px] text-white/40 font-mono">
-                <span>{formatTime(mediaTime)}</span>
-                <span>{formatTime(trackDuration)}</span>
-              </div>
+              {isPlayingMedia && (
+                <div className="absolute inset-0 rounded-2xl bg-gradient-to-t from-black/70 to-transparent pointer-events-none flex items-end justify-center pb-2">
+                  <Music size={14} className="text-primary animate-bounce" />
+                </div>
+              )}
             </div>
 
-            {/* Playback Controls & Volume */}
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-3">
-                <button 
-                  onClick={handlePrevTrack} 
-                  className="text-white/60 hover:text-white transition-colors cursor-pointer"
-                >
-                  <SkipBack size={16} />
-                </button>
-                <button 
-                  onClick={() => setIsPlayingMedia(!isPlayingMedia)} 
-                  className="w-9 h-9 bg-primary text-primary-foreground rounded-full flex items-center justify-center hover:scale-105 transition-all shadow-md cursor-pointer"
-                >
-                  {isPlayingMedia ? <Pause size={16} fill="currentColor" /> : <Play size={16} fill="currentColor" className="ml-0.5" />}
-                </button>
-                <button 
-                  onClick={handleNextTrack} 
-                  className="text-white/60 hover:text-white transition-colors cursor-pointer"
-                >
-                  <SkipForward size={16} />
-                </button>
+            {/* Vertical Gradient Separator Line */}
+            <div className="w-[1px] h-20 bg-gradient-to-b from-transparent via-white/25 to-transparent flex-shrink-0 shadow-sm" />
+
+            {/* Right Track Info & Scaled Centered Playback Controls */}
+            <div className="flex-1 min-w-0 flex flex-col items-center justify-center text-center py-0.5">
+              <div className="min-w-0 w-full px-1">
+                <div className={`${isStretchedMedia ? "text-base" : "text-sm"} font-black tracking-tight truncate text-primary drop-shadow`}>
+                  {displayTitle}
+                </div>
+                <div className={`${isStretchedMedia ? "text-xs" : "text-[11px]"} text-white/70 truncate font-semibold mt-0.5`}>
+                  {displayArtist}
+                </div>
               </div>
 
-              {/* Volume Slider */}
-              <div className="flex items-center gap-1.5 pl-2 border-l border-white/5">
-                <button 
-                  onClick={() => setIsMuted(!isMuted)} 
-                  className="text-white/40 hover:text-white transition-colors cursor-pointer"
-                >
-                  {isMuted || mediaVolume === 0 ? <VolumeX size={13} /> : <Volume2 size={13} />}
-                </button>
-                <input 
-                  type="range"
-                  min={0}
-                  max={1}
-                  step={0.1}
-                  value={isMuted ? 0 : mediaVolume}
-                  onChange={(e) => {
-                    const val = Number(e.target.value);
-                    setMediaVolume(val);
-                    setIsMuted(false);
+              {/* Scaled Playback Controls Centered + Volume Slider */}
+              <div className="flex items-center justify-center gap-3 mt-2.5">
+                <button
+                  onClick={() => {
+                    setCustomActiveYtId(null);
+                    handlePrevTrack();
                   }}
-                  className="w-16 h-1 bg-white/10 rounded-lg appearance-none cursor-pointer accent-primary"
-                />
+                  className="w-9 h-9 rounded-full bg-white/10 hover:bg-white/20 border border-white/20 flex items-center justify-center text-white/80 hover:text-white transition-all cursor-pointer hover:scale-105 active:scale-95"
+                  title="Previous Track"
+                >
+                  <SkipBack size={15} />
+                </button>
+
+                <button
+                  onClick={() => setIsPlayingMedia(!isPlayingMedia)}
+                  className="w-11 h-11 bg-primary text-primary-foreground rounded-full flex items-center justify-center hover:scale-110 transition-all shadow-xl cursor-pointer active:scale-95"
+                  title={isPlayingMedia ? "Pause Audio" : "Play Audio"}
+                >
+                  {isPlayingMedia ? <Pause size={18} fill="currentColor" /> : <Play size={18} fill="currentColor" className="ml-0.5" />}
+                </button>
+
+                <button
+                  onClick={() => {
+                    setCustomActiveYtId(null);
+                    handleNextTrack();
+                  }}
+                  className="w-9 h-9 rounded-full bg-white/10 hover:bg-white/20 border border-white/20 flex items-center justify-center text-white/80 hover:text-white transition-all cursor-pointer hover:scale-105 active:scale-95"
+                  title="Next Track"
+                >
+                  <SkipForward size={15} />
+                </button>
+
+                {/* Scaled Volume Control */}
+                <div className="flex items-center gap-1.5 pl-3 border-l border-white/20 ml-1">
+                  <button
+                    onClick={() => setIsMuted(!isMuted)}
+                    className="text-white/70 hover:text-white transition-colors cursor-pointer"
+                    title={isMuted ? "Unmute" : "Mute"}
+                  >
+                    {isMuted || mediaVolume === 0 ? <VolumeX size={14} /> : <Volume2 size={14} />}
+                  </button>
+                  <input
+                    type="range"
+                    min={0}
+                    max={1}
+                    step={0.05}
+                    value={isMuted ? 0 : mediaVolume}
+                    onChange={(e) => {
+                      const val = Number(e.target.value);
+                      setMediaVolume(val);
+                      setIsMuted(false);
+                    }}
+                    className="w-16 h-1.5 bg-white/20 rounded-lg appearance-none cursor-pointer accent-primary"
+                    title={`Volume: ${Math.round((isMuted ? 0 : mediaVolume) * 100)}%`}
+                  />
+                </div>
               </div>
             </div>
           </div>
         </div>
 
-        {/* Bottom part (40% height) */}
-        <div className="h-[40%] flex flex-col justify-end min-h-0 mt-3 gap-1.5 flex-1">
-          <div className="text-[10px] font-black text-white/40 uppercase tracking-widest pl-1">
-            Select Ambient Vibe
-          </div>
-          
-          {/* Horizontal scrollable playlists */}
-          <div className="flex-1 overflow-x-auto scrollbar-none flex gap-2.5 py-0.5">
-            {PLAYLISTS.map((pl, idx) => {
-              const isActive = selectedPlaylistIdx === idx;
-              return (
-                <button
-                  key={pl.id}
-                  onClick={() => {
-                    setSelectedPlaylistIdx(idx);
-                    setCurrentTrackIdx(0);
-                    setIsPlayingMedia(true);
-                  }}
-                  className={`flex-shrink-0 ${isStretchedMedia ? "w-28" : "w-24"} h-full bg-white/5 rounded-xl border flex flex-col items-center justify-between p-1.5 text-center cursor-pointer transition-all hover:bg-white/10 ${
-                    isActive ? "border-primary bg-primary/10 animate-pulse-slow" : "border-white/5"
-                  }`}
-                >
-                  <img 
-                    src={pl.cover} 
-                    alt={pl.title} 
-                    className={`${isStretchedMedia ? "w-16 h-16" : "w-14 h-14"} rounded-lg object-cover shadow-sm border border-white/10`}
-                  />
-                  <span className={`text-[9px] font-bold tracking-tight truncate w-full pl-0.5 ${isActive ? "text-primary font-extrabold" : "text-white/70"}`}>
-                    {pl.title}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
+        {/* Hidden YouTube audio player iframe */}
+        <div className="w-0 h-0 opacity-0 overflow-hidden pointer-events-none absolute left-[-9999px]">
+          {isPlayingMedia && (
+            <iframe
+              src={`https://www.youtube-nocookie.com/embed/${activeYtId}?autoplay=1&enablejsapi=1`}
+              title="Audio Stream"
+              allow="autoplay"
+            />
+          )}
+        </div>
+
+        {/* Expanded Station selector bar (Demo Tracks + My Personalized Tracks) */}
+        <div className="h-24 flex-shrink-0 flex gap-2.5 overflow-x-auto scrollbar-none items-center pt-1">
+          {/* Demo Tracks Available for Every User */}
+          {PLAYLISTS.map((pl, idx) => {
+            const isActive = !customActiveYtId && selectedPlaylistIdx === idx;
+            const stationThumb = getYoutubeThumbnail(pl.tracks[0].youtubeId);
+            return (
+              <button
+                key={pl.id}
+                onClick={() => {
+                  setCustomActiveYtId(null);
+                  setSelectedPlaylistIdx(idx);
+                  setCurrentTrackIdx(0);
+                  setIsPlayingMedia(true);
+                }}
+                className={`flex-shrink-0 w-28 h-full rounded-xl border flex flex-col items-center justify-between p-1.5 text-center cursor-pointer transition-all hover:bg-white/10 relative overflow-hidden bg-black/40 ${isActive ? "border-primary bg-primary/20 ring-1 ring-primary/40" : "border-white/10"}`}
+              >
+                <img src={stationThumb} alt={pl.title} className="w-full h-13 rounded-lg object-cover border border-white/10 opacity-90 shadow-sm" />
+                <span className={`text-[10px] truncate w-full px-1 ${isActive ? "text-primary font-black" : "text-white/80 font-bold"}`}>{pl.title}</span>
+              </button>
+            );
+          })}
+
+          {/* User's Account-Specific Personalized Saved Tracks */}
+          {savedCustomLinks.map((savedLink) => {
+            const isActive = customActiveYtId === savedLink.youtubeId;
+            const linkThumb = getYoutubeThumbnail(savedLink.youtubeId);
+            return (
+              <div
+                key={savedLink.youtubeId}
+                onClick={() => {
+                  setCustomActiveYtId(savedLink.youtubeId);
+                  setIsPlayingMedia(true);
+                }}
+                className={`flex-shrink-0 w-28 h-full rounded-xl border flex flex-col items-center justify-between p-1.5 text-center cursor-pointer transition-all hover:bg-white/10 relative overflow-hidden bg-black/40 ${isActive ? "border-primary bg-primary/20 ring-1 ring-primary/40" : "border-white/10"}`}
+              >
+                <div className="relative w-full h-13 rounded-lg overflow-hidden border border-white/10">
+                  <img src={linkThumb} alt={savedLink.title} className="w-full h-full object-cover opacity-90" />
+                  <span className="absolute top-0.5 left-0.5 bg-primary/90 text-primary-foreground text-[8px] font-black px-1 rounded shadow-sm">My Track</span>
+                  <button
+                    onClick={(e) => handleRemoveSavedLink(savedLink.youtubeId, e)}
+                    className="absolute top-0.5 right-0.5 bg-black/80 hover:bg-red-500/90 text-white p-0.5 rounded transition-colors"
+                    title="Remove My Track"
+                  >
+                    <Trash2 size={10} />
+                  </button>
+                </div>
+                <span className={`text-[10px] truncate w-full px-1 ${isActive ? "text-primary font-black" : "text-white/80 font-bold"}`}>{savedLink.title}</span>
+              </div>
+            );
+          })}
         </div>
       </div>
     );
@@ -1494,24 +1569,23 @@ export function CanvasTile({
 
   return (
     <div
-      className={`absolute pointer-events-auto bg-[#0d2e31] rounded-2xl border flex flex-col shadow-2xl transition-shadow ${
-        isFocused 
-          ? "border-primary shadow-primary/10 ring-2 ring-primary/25" 
-          : "border-white/10 hover:border-white/20"
-      }`}
+      className={`absolute pointer-events-auto bg-[#0d2e31] rounded-2xl border flex flex-col shadow-2xl transition-shadow ${isFocused
+        ? "border-primary shadow-primary/10 ring-2 ring-primary/25"
+        : "border-white/10 hover:border-white/20"
+        }`}
       style={{
         left: x,
         top: y,
         width,
         height,
         zIndex: isFocused ? 20 : 10,
-        transition: isDraggingLocal 
-          ? "none" 
+        transition: isDraggingLocal
+          ? "none"
           : "left 0.3s cubic-bezier(0.2, 0.8, 0.2, 1), top 0.3s cubic-bezier(0.2, 0.8, 0.2, 1), width 0.3s cubic-bezier(0.2, 0.8, 0.2, 1), height 0.3s cubic-bezier(0.2, 0.8, 0.2, 1)",
       }}
     >
       {/* Title Bar acting as Drag Handle */}
-      <div 
+      <div
         onMouseDown={handleDragStart}
         className="flex items-center justify-between p-3.5 border-b border-white/5 cursor-grab active:cursor-grabbing select-none hover:bg-white/5 rounded-t-2xl flex-shrink-0"
       >

@@ -1,9 +1,10 @@
 "use client";
 
 import React, { useState, useRef, useEffect, useCallback, useImperativeHandle, forwardRef } from "react";
-import { ZoomIn, ZoomOut, Maximize2, Sparkles, HelpCircle, Move } from "lucide-react";
+import { ZoomIn, ZoomOut, Maximize2, Sparkles, HelpCircle, Move, Settings } from "lucide-react";
 import { CanvasTile } from "./canvas-tile";
 import { supabase } from "@/lib/supabase";
+import { calculateDuolingoStreak, formatLocalDate, FocusStats } from "@/lib/streak";
 
 export interface ActionItem {
   id: string;
@@ -93,7 +94,9 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, {}>((props, ref) => 
     }
   ]);
   const [todoTasks, setTodoTasks] = useState<TodoTask[]>([]);
+  const [pinnedLimitToast, setPinnedLimitToast] = useState(""); // Bug #5: notify user of pin limit
   const isInitialMount = useRef(true);
+
   const [userId, setUserId] = useState<string | null>(null);
   const [isCloudStateLoaded, setIsCloudStateLoaded] = useState(false);
 
@@ -111,7 +114,7 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, {}>((props, ref) => 
         // Fetch profile tasks, widgets, focus stats, and tool settings
         const { data } = await supabase
           .from("user_profiles")
-          .select("tasks, widgets, focus_stats, pomo_settings, media_settings, todo_settings, chat_messages")
+          .select("tasks, widgets, focus_stats, pomo_settings, media_settings, todo_settings, chat_messages, saved_media_links")
           .eq("id", user.id)
           .single();
 
@@ -153,19 +156,25 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, {}>((props, ref) => 
             await supabase.from("user_profiles").update({ widgets }).eq("id", user.id);
           }
 
-          // Sync focus stats
+          // Sync focus stats & recalculate Duolingo streak dynamically
+          let focusStatsObj: FocusStats = { streak: 0, lastActiveDate: "", dailyMinutes: {} };
           if (data.focus_stats) {
-            localStorage.setItem("decdo-focus-stats", JSON.stringify(data.focus_stats));
-            window.dispatchEvent(new Event("decdo-stats-updated"));
+            focusStatsObj = data.focus_stats;
           } else {
             const localStats = localStorage.getItem("decdo-focus-stats");
             if (localStats) {
-              try {
-                const parsed = JSON.parse(localStats);
-                await supabase.from("user_profiles").update({ focus_stats: parsed }).eq("id", user.id);
-              } catch (e) {}
+              try { focusStatsObj = JSON.parse(localStats); } catch (e) {}
             }
           }
+          // Compute accurate Duolingo streak
+          const computed = calculateDuolingoStreak(focusStatsObj.dailyMinutes || {});
+          focusStatsObj.streak = computed.streak;
+          focusStatsObj.lastActiveDate = computed.lastActiveDate;
+
+          localStorage.setItem("decdo-focus-stats", JSON.stringify(focusStatsObj));
+          window.dispatchEvent(new Event("decdo-stats-updated"));
+          
+          await supabase.from("user_profiles").update({ focus_stats: focusStatsObj }).eq("id", user.id);
 
           // Sync Pomodoro/Focus settings
           if (data.pomo_settings) {
@@ -187,10 +196,13 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, {}>((props, ref) => 
             }));
           }
 
-          // Sync Media settings
+          // Sync Media settings & custom saved links
           if (data.media_settings) {
             localStorage.setItem("decdo-media-settings", JSON.stringify(data.media_settings));
             window.dispatchEvent(new Event("decdo-media-settings-reloaded"));
+          }
+          if ((data as any)?.saved_media_links) {
+            localStorage.setItem("decdo-custom-media-links", JSON.stringify((data as any).saved_media_links));
           }
 
           // Sync Todo view settings
@@ -308,11 +320,44 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, {}>((props, ref) => 
     const handleClearEvent = () => {
       handleClearChatHistory();
     };
+    const handleResetStreak = async () => {
+      const emptyStats: FocusStats = { streak: 0, lastActiveDate: "", dailyMinutes: {} };
+      localStorage.setItem("decdo-focus-stats", JSON.stringify(emptyStats));
+      window.dispatchEvent(new Event("decdo-stats-updated"));
+      if (userId) {
+        try {
+          await supabase
+            .from("user_profiles")
+            .update({ focus_stats: emptyStats, updated_at: new Date().toISOString() })
+            .eq("id", userId);
+        } catch (e) {
+          console.error("Error resetting focus stats:", e);
+        }
+      }
+    };
+    const handleSaveCustomMediaLinks = async (e: Event) => {
+      const links = (e as CustomEvent).detail;
+      localStorage.setItem("decdo-custom-media-links", JSON.stringify(links));
+      if (userId) {
+        try {
+          await supabase
+            .from("user_profiles")
+            .update({ saved_media_links: links, updated_at: new Date().toISOString() })
+            .eq("id", userId);
+        } catch (err) {
+          console.error("Error syncing custom media links:", err);
+        }
+      }
+    };
     window.addEventListener("decdo-clear-chat-history", handleClearEvent);
+    window.addEventListener("decdo-reset-focus-streak", handleResetStreak);
+    window.addEventListener("decdo-save-custom-media-links", handleSaveCustomMediaLinks);
     return () => {
       window.removeEventListener("decdo-clear-chat-history", handleClearEvent);
+      window.removeEventListener("decdo-reset-focus-streak", handleResetStreak);
+      window.removeEventListener("decdo-save-custom-media-links", handleSaveCustomMediaLinks);
     };
-  }, [handleClearChatHistory]);
+  }, [handleClearChatHistory, userId]);
 
   // Sync chat messages to Supabase
   useEffect(() => {
@@ -387,7 +432,7 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, {}>((props, ref) => 
       const focusMins = Math.round(pomoState.focusDuration / 60) || 25;
       
       const statsStr = localStorage.getItem("decdo-focus-stats");
-      let stats = { streak: 0, lastActiveDate: "", dailyMinutes: {} as Record<string, number> };
+      let stats: FocusStats = { streak: 0, lastActiveDate: "", dailyMinutes: {} };
       
       if (statsStr) {
         try {
@@ -397,31 +442,15 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, {}>((props, ref) => 
         }
       }
       
-      const currentDateStr = new Date().toLocaleDateString("en-CA");
-      
-      // Update daily minutes
+      const currentDateStr = formatLocalDate(new Date());
+      stats.dailyMinutes = stats.dailyMinutes || {};
       stats.dailyMinutes[currentDateStr] = (stats.dailyMinutes[currentDateStr] || 0) + focusMins;
       
-      // Update streak
-      if (stats.lastActiveDate) {
-        if (stats.lastActiveDate === currentDateStr) {
-          // Streak remains same
-        } else {
-          const lastDate = new Date(stats.lastActiveDate + "T00:00:00");
-          const currDate = new Date(currentDateStr + "T00:00:00");
-          const diffTime = Math.abs(currDate.getTime() - lastDate.getTime());
-          const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
-          if (diffDays === 1) {
-            stats.streak += 1;
-          } else {
-            stats.streak = 1;
-          }
-        }
-      } else {
-        stats.streak = 1;
-      }
-      
-      stats.lastActiveDate = currentDateStr;
+      // Calculate Duolingo streak dynamically based on daily minutes history
+      const computed = calculateDuolingoStreak(stats.dailyMinutes);
+      stats.streak = computed.streak;
+      stats.lastActiveDate = computed.lastActiveDate;
+
       localStorage.setItem("decdo-focus-stats", JSON.stringify(stats));
       window.dispatchEvent(new Event("decdo-stats-updated"));
 
@@ -758,6 +787,34 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, {}>((props, ref) => 
           case "clear_chat_history":
             handleClearChatHistory();
             break;
+          case "ai_prioritize_tasks":
+            await handleAutoTagTasks();
+            focusWidget("todo-1");
+            break;
+          case "add_custom_media_link":
+            if (action.url) {
+              window.dispatchEvent(new CustomEvent("decdo-media-add-link", { detail: action.url }));
+              focusWidget("media-1");
+            }
+            break;
+          case "set_media_volume":
+            if (typeof action.volume === "number") {
+              window.dispatchEvent(new CustomEvent("decdo-media-volume", { detail: action.volume }));
+              focusWidget("media-1");
+            }
+            break;
+          case "reset_focus_streak":
+            window.dispatchEvent(new Event("decdo-reset-focus-streak"));
+            break;
+          case "update_user_bio":
+            if (typeof action.bio === "string") {
+              localStorage.setItem("decdo-user-bio", action.bio);
+              window.dispatchEvent(new CustomEvent("decdo-user-bio-updated", { detail: action.bio }));
+              if (userId) {
+                supabase.from("user_profiles").update({ user_bio: action.bio }).eq("id", userId);
+              }
+            }
+            break;
           default:
             console.warn("Unknown action type:", action.type);
         }
@@ -869,7 +926,8 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, {}>((props, ref) => 
   };
 
   const focusChatWidget = () => {
-    focusWidget("agent-chat-1");
+    // Zoom in even more (1.20 scale, boosted to 1.32) when the user starts typing
+    focusWidget("agent-chat-1", 1.20);
   };
 
   // Expose viewport handlers to parents via ref
@@ -1265,9 +1323,9 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, {}>((props, ref) => 
 
       const widgetCenterX = actualX + actualW / 2;
       const widgetCenterY = actualY + actualH / 2;
-
-      // Maintain user's current zoom scale unless customZoom is specified or zoomed out below 0.75
-      const targetZoom = customZoom || (zoom < 0.75 ? 0.95 : zoom);
+      // Use a stable, static target zoom level to prevent compounding/exponential multiplication on repeated focus.
+      // General focus actions use 1.10; custom focus (typing) uses its own static scale (e.g. 1.25).
+      const targetZoom = customZoom || 1.10;
 
       const targetPanX = viewportCenterX - widgetCenterX * targetZoom;
       const targetPanY = viewportCenterY - widgetCenterY * targetZoom;
@@ -1278,7 +1336,7 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, {}>((props, ref) => 
     };
 
     performFocus(3);
-  }, [zoom]);
+  }, []);
 
   const getGridOffsets = (currentWidgets: WidgetData[]) => {
     const colWidths: Record<number, number> = { 1: 572, 2: 520 };
@@ -1387,7 +1445,10 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, {}>((props, ref) => 
         if (attribute === "pinned" && !t.pinned) {
           const pinnedCount = prev.filter(x => x.pinned && !x.completed).length;
           if (pinnedCount >= 3) {
-            return t; // Max 3 uncompleted tasks pinned
+            // Bug #5: Surface a visible notification instead of silently returning
+            setPinnedLimitToast("Maximum 3 daily priorities allowed.");
+            setTimeout(() => setPinnedLimitToast(""), 3000);
+            return t;
           }
         }
         return { ...t, [attribute]: !t[attribute] };
@@ -1397,9 +1458,69 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, {}>((props, ref) => 
   };
 
   const handleAutoTagTasks = async () => {
-    // Read the messages in state to extract context
-    const chatText = messages.map(m => m.text).join("\n").toLowerCase();
+    const uncompletedTasks = todoTasks.filter(t => !t.completed);
+    if (uncompletedTasks.length === 0) return;
 
+    const userBio = localStorage.getItem("decdo-user-bio") || "";
+
+    try {
+      const sessionRes = await supabase.auth.getSession();
+      const token = sessionRes.data.session?.access_token;
+
+      const res = await fetch("/api/chat", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        body: JSON.stringify({
+          mode: "categorize_matrix",
+          userBio,
+          todoTasks: uncompletedTasks,
+        }),
+      });
+
+      if (res.ok) {
+        const data = await res.json();
+        if (Array.isArray(data.categorizedTasks) && data.categorizedTasks.length > 0) {
+          const mapById = new Map<string, { urgent: boolean; important: boolean }>();
+          const mapByText = new Map<string, { urgent: boolean; important: boolean }>();
+
+          data.categorizedTasks.forEach((item: any) => {
+            if (typeof item.urgent === "boolean" && typeof item.important === "boolean") {
+              if (item.id) mapById.set(String(item.id).toLowerCase(), { urgent: item.urgent, important: item.important });
+              if (item.text) mapByText.set(String(item.text).toLowerCase().trim(), { urgent: item.urgent, important: item.important });
+            }
+          });
+
+          setTodoTasks((prev) => prev.map((task) => {
+            const taskIdLower = task.id.toLowerCase();
+            const taskTextLower = task.text.toLowerCase().trim();
+
+            if (mapById.has(taskIdLower)) {
+              const aiCat = mapById.get(taskIdLower)!;
+              return { ...task, urgent: aiCat.urgent, important: aiCat.important };
+            }
+            if (mapByText.has(taskTextLower)) {
+              const aiCat = mapByText.get(taskTextLower)!;
+              return { ...task, urgent: aiCat.urgent, important: aiCat.important };
+            }
+            for (const [keyText, aiCat] of mapByText.entries()) {
+              if (taskTextLower.includes(keyText) || keyText.includes(taskTextLower)) {
+                return { ...task, urgent: aiCat.urgent, important: aiCat.important };
+              }
+            }
+            return task;
+          }));
+          return;
+        }
+      }
+    } catch (e) {
+      console.warn("AI matrix categorization fetch failed, falling back to context heuristics:", e);
+    }
+
+    // Heuristic context matching fallback
+    const chatText = messages.map(m => m.text).join("\n").toLowerCase();
     setTodoTasks((prev) => prev.map((task) => {
       if (task.completed) return task;
 
@@ -1407,24 +1528,17 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, {}>((props, ref) => 
       let urgent = task.urgent;
       let important = task.important;
 
-      // Heuristic context matching
       const isMentionedInChat = chatText.includes(text.substring(0, Math.min(10, text.length)));
       const chatHasUrgentKey = chatText.includes("urgent") || chatText.includes("asap") || chatText.includes("today") || chatText.includes("now") || chatText.includes("deadline");
-      
+
       if (text.includes("asap") || text.includes("urgent") || text.includes("today") || text.includes("now") || (isMentionedInChat && chatHasUrgentKey)) {
         urgent = true;
       } else if (text.includes("later") || text.includes("whenever") || text.includes("maybe")) {
         urgent = false;
-      } else {
-        urgent = text.length % 2 === 0;
       }
 
       if (text.includes("important") || text.includes("critical") || text.includes("priority") || text.includes("key") || text.includes("exam") || text.includes("work") || isMentionedInChat) {
         important = true;
-      } else if (text.includes("chill") || text.includes("unimportant") || text.includes("minor")) {
-        important = false;
-      } else {
-        important = text.length % 3 !== 0;
       }
 
       return { ...task, urgent, important };
@@ -1579,11 +1693,15 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, {}>((props, ref) => 
       </div>
 
       {/* Floating Canvas UI controls */}
-      <div className="absolute top-6 left-6 flex items-center gap-3 bg-card/85 backdrop-blur-md px-4 py-2.5 rounded-2xl border border-white/10 shadow-lg text-white pointer-events-auto">
-        <div className="flex items-center gap-1.5 border-r border-white/10 pr-3">
-          <Move size={14} className="text-primary" />
-          <span className="text-xs font-bold uppercase tracking-wider text-white/50">Infinite Canvas</span>
-        </div>
+      <div className="absolute top-6 left-6 flex items-center gap-3 bg-card/85 backdrop-blur-md px-4 py-2.5 rounded-2xl border border-white/10 shadow-lg text-white pointer-events-auto z-40">
+        <button
+          onClick={() => window.dispatchEvent(new Event("decdo-toggle-settings-drawer"))}
+          className="flex items-center gap-1.5 border-r border-white/10 pr-3 hover:text-primary transition-colors cursor-pointer group"
+          title="Toggle Control Center / Settings"
+        >
+          <Settings size={14} className="text-primary group-hover:rotate-45 transition-transform" />
+          <span className="text-xs font-bold uppercase tracking-wider text-white/70 group-hover:text-white">Settings</span>
+        </button>
         <div className="flex items-center gap-2 text-xs">
           <span>Zoom: <strong className="text-primary">{Math.round(zoom * 100)}%</strong></span>
           <span className="text-white/20">|</span>
@@ -1592,7 +1710,7 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, {}>((props, ref) => 
       </div>
 
       {/* Floating Action Box (Simulates AI Focus Hooks) */}
-      <div className="absolute top-6 right-6 flex items-center gap-2 bg-card/85 backdrop-blur-md px-3 py-2 rounded-2xl border border-white/10 shadow-lg pointer-events-auto">
+      <div className="absolute top-6 right-6 flex items-center gap-2 bg-card/85 backdrop-blur-md px-3 py-2 rounded-2xl border border-white/10 shadow-lg pointer-events-auto z-40">
         <div className="flex items-center gap-1.5 text-xs text-white/60 mr-2 pl-1">
           <Sparkles size={12} className="text-primary animate-pulse" />
           <span>AI Focus:</span>
@@ -1612,8 +1730,8 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, {}>((props, ref) => 
         ))}
       </div>
 
-      {/* Bottom Right Floating Zoom Buttons */}
-      <div className="absolute bottom-6 right-6 flex flex-col gap-1.5 bg-card/85 backdrop-blur-md p-1.5 rounded-2xl border border-white/10 shadow-lg pointer-events-auto">
+      {/* Bottom Right Floating Zoom Buttons & Settings Trigger */}
+      <div className="absolute bottom-6 right-6 flex flex-col gap-1.5 bg-card/85 backdrop-blur-md p-1.5 rounded-2xl border border-white/10 shadow-lg pointer-events-auto z-40">
         <button 
           onClick={zoomIn}
           className="h-8 w-8 rounded-xl hover:bg-white/5 flex items-center justify-center cursor-pointer transition-colors text-white/80 hover:text-white"
@@ -1636,10 +1754,25 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, {}>((props, ref) => 
         >
           <Maximize2 size={14} />
         </button>
+        <div className="border-t border-white/10 my-0.5 mx-1" />
+        <button 
+          onClick={() => window.dispatchEvent(new Event("decdo-toggle-settings-drawer"))}
+          className="h-8 w-8 rounded-xl hover:bg-white/5 flex items-center justify-center cursor-pointer transition-colors text-primary hover:text-white"
+          title="Open Settings Drawer"
+        >
+          <Settings size={16} />
+        </button>
       </div>
 
+      {/* Bug #5: Pinned task limit notification toast */}
+      {pinnedLimitToast && (
+        <div className="absolute bottom-24 left-1/2 -translate-x-1/2 bg-amber-500/20 border border-amber-400/40 text-amber-300 text-xs font-bold px-4 py-2 rounded-xl shadow-xl backdrop-blur-md pointer-events-none z-50 animate-pulse">
+          ⭐ {pinnedLimitToast}
+        </div>
+      )}
 
     </div>
+
   );
 });
 
