@@ -288,7 +288,7 @@ export default function Home() {
   // 1. Loading State
   if (loading) {
     return (
-      <div className="flex h-screen w-screen bg-[#082326] items-center justify-center text-white relative overflow-hidden canvas-bg">
+      <div className="flex h-screen w-screen bg-background items-center justify-center text-white relative overflow-hidden canvas-bg">
         <div className="flex flex-col items-center gap-3.5 z-10">
           <Loader2 size={38} className="text-primary animate-spin" />
           <span className="text-xs font-black uppercase tracking-widest text-white/55">Initializing Workspace...</span>
@@ -300,7 +300,7 @@ export default function Home() {
   // 2. Auth Gate / Professional Landing Page
   if (!user || isResettingPassword || isSettingUpInvite) {
     return (
-      <div className="min-h-screen w-screen bg-[#082326] text-white relative overflow-x-hidden font-sans canvas-bg flex flex-col justify-between">
+      <div className="min-h-screen w-screen bg-background text-white relative overflow-x-hidden font-sans canvas-bg flex flex-col justify-between">
         {/* Decorative Grid Lines */}
         <div className="absolute inset-0 bg-[linear-gradient(to_right,rgba(255,255,255,0.025)_1px,transparent_1px),linear-gradient(to_bottom,rgba(255,255,255,0.025)_1px,transparent_1px)] bg-[size:35px_35px] pointer-events-none" />
         
@@ -500,7 +500,7 @@ export default function Home() {
         {showAuthModal && (
           <div className="fixed inset-0 z-50 flex items-center justify-center px-4 bg-black/40 backdrop-blur-md">
             {/* Modal Container */}
-            <div className="bg-[#0b2b2f] border border-white/10 shadow-2xl p-8 rounded-3xl w-full max-w-md flex flex-col gap-6 relative animate-scale-up">
+            <div className="bg-card border border-border shadow-2xl p-8 rounded-3xl w-full max-w-md flex flex-col gap-6 relative animate-scale-up">
               
               {/* Close Button */}
               <button 

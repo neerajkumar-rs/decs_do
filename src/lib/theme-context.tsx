@@ -2,27 +2,44 @@
 
 import React, { createContext, useContext } from "react";
 
-export type ThemeType = "teal" | "blue" | "lavender" | "green";
+// ─── Theme Config ────────────────────────────────────────────────────────────
+// Each theme only needs to supply these values.
+// ThemeType is automatically derived — to add a new theme, just add an entry
+// to the `themes` object below. No other file needs to be updated.
 
 export interface ThemeConfig {
-  id: ThemeType;
+  id: string;
   name: string;
+  /** Solid base background color (hex) */
   background: string;
+  /** CSS gradient string for the canvas background */
   backgroundCSS: string;
+  /** Solid card/widget surface color (hex) */
   card: string;
+  /** Semi-transparent card variant — used for overlays, modals inside the canvas */
+  cardOverlay: string;
+  /** Sidebar/drawer background (hex) */
   sidebar: string;
+  /** Border color (hex or rgba) */
   border: string;
+  /** Default accent/primary color for this theme (hex) */
   defaultAccent: string;
+  /** Design palette — optional, used in the theme picker preview */
   palette: string[];
 }
 
-export const themes: Record<ThemeType, ThemeConfig> = {
+// ─── Theme Definitions ───────────────────────────────────────────────────────
+// 👉 To add a new theme: just add a new key here.
+//    ThemeType, validation, and the theme picker will all update automatically.
+
+export const themes = {
   teal: {
     id: "teal",
     name: "Ocean Teal",
     background: "#082326",
     backgroundCSS: "linear-gradient(to bottom, #0D5C63, #051e20)",
-    card: "rgba(13, 46, 49, 0.5)",
+    card: "#0d2e31",
+    cardOverlay: "rgba(13, 46, 49, 0.95)",
     sidebar: "#061819",
     border: "rgba(120, 205, 215, 0.15)",
     defaultAccent: "#78CDD7",
@@ -33,7 +50,8 @@ export const themes: Record<ThemeType, ThemeConfig> = {
     name: "Deep Blue",
     background: "#011025",
     backgroundCSS: "linear-gradient(to bottom, #052659, #010815)",
-    card: "rgba(5, 38, 89, 0.5)",
+    card: "#052659",
+    cardOverlay: "rgba(5, 38, 89, 0.95)",
     sidebar: "#010e20",
     border: "rgba(126, 160, 197, 0.15)",
     defaultAccent: "#C2E8FF",
@@ -43,8 +61,10 @@ export const themes: Record<ThemeType, ThemeConfig> = {
     id: "lavender",
     name: "Nordic Rose",
     background: "#0B1B32",
-    backgroundCSS: "linear-gradient(to bottom, #0D1E4C 0%, #26415E 35%, #C48CB3 70%, #0B1B32 100%)",
-    card: "rgba(38, 65, 94, 0.5)",
+    backgroundCSS:
+      "linear-gradient(to bottom, #0D1E4C 0%, #26415E 35%, #C48CB3 70%, #0B1B32 100%)",
+    card: "#26415E",
+    cardOverlay: "rgba(38, 65, 94, 0.95)",
     sidebar: "#040a14",
     border: "rgba(196, 140, 179, 0.15)",
     defaultAccent: "#C48CB3",
@@ -55,13 +75,18 @@ export const themes: Record<ThemeType, ThemeConfig> = {
     name: "Sage Green",
     background: "#1B2727",
     backgroundCSS: "linear-gradient(to bottom, #3C5148, #121b1b)",
-    card: "rgba(60, 81, 72, 0.5)",
+    card: "#3C5148",
+    cardOverlay: "rgba(60, 81, 72, 0.95)",
     sidebar: "#0c1212",
     border: "rgba(178, 197, 130, 0.15)",
     defaultAccent: "#B2C582",
     palette: ["#1B2727", "#3C5148", "#688E4E", "#B2C582", "#D5DDDF"],
   },
-};
+} as const satisfies Record<string, ThemeConfig>;
+
+// ─── Types ───────────────────────────────────────────────────────────────────
+// Derived automatically — adding a theme to the object above is the ONLY step.
+export type ThemeType = keyof typeof themes;
 
 export interface ThemeContextType {
   theme: ThemeType;
@@ -71,7 +96,9 @@ export interface ThemeContextType {
   setAccent: (accent: string) => void;
 }
 
-export const ThemeContext = createContext<ThemeContextType | undefined>(undefined);
+export const ThemeContext = createContext<ThemeContextType | undefined>(
+  undefined
+);
 
 export function useTheme() {
   const context = useContext(ThemeContext);

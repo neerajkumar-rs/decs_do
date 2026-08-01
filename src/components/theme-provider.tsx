@@ -122,14 +122,26 @@ export function ThemeProvider({ children }: ThemeProviderProps) {
     // Apply color variables
     root.style.setProperty("--background", config.background);
     root.style.setProperty("--card", config.card);
+    root.style.setProperty("--card-rgb", hexToRgb(config.card));
+    // Popover/dropdown/tooltip backgrounds — match the card surface
+    root.style.setProperty("--popover", config.card);
+    root.style.setProperty("--popover-foreground", "#ffffff");
+    // Muted & secondary — slightly darker than card (derived by compositing)
+    root.style.setProperty("--muted", config.card);
+    root.style.setProperty("--muted-foreground", "rgba(255, 255, 255, 0.55)");
+    root.style.setProperty("--secondary", config.card);
+    root.style.setProperty("--secondary-foreground", "#ffffff");
     root.style.setProperty("--sidebar", config.sidebar);
     root.style.setProperty("--border", config.border);
+    root.style.setProperty("--sidebar-border", config.border);
     root.style.setProperty("--primary", accent);
     root.style.setProperty("--primary-rgb", hexToRgb(accent));
-    
+
     const contrast = getContrastColor(accent);
     root.style.setProperty("--primary-foreground", contrast);
-    root.style.setProperty("--ring", `rgba(${hexToRgb(accent)}, 0.4)`);
+    const ring = `rgba(${hexToRgb(accent)}, 0.4)`;
+    root.style.setProperty("--ring", ring);
+    root.style.setProperty("--sidebar-ring", ring);
 
     // Parse gradients for background CSS
     const gradient = config.backgroundCSS;

@@ -843,7 +843,7 @@ export function CanvasTile({
           </button>
 
           {showTaskDropdown && (
-            <div className="absolute left-0 right-0 mt-1 bg-[#1a1a1a] border border-white/10 rounded-xl shadow-2xl z-30 max-h-36 overflow-y-auto scrollbar-none py-1">
+            <div className="absolute left-0 right-0 mt-1 bg-card border border-white/10 rounded-xl shadow-2xl z-30 max-h-36 overflow-y-auto scrollbar-none py-1">
 
               {todoTasks.filter(t => !t.completed).length === 0 ? (
                 <div className="text-[9px] text-white/30 italic text-center py-2">No pending tasks. Create one!</div>
@@ -1069,7 +1069,7 @@ export function CanvasTile({
         {/* View Switch rendering */}
         <div className="flex-1 min-h-0 overflow-hidden relative">
           {isClassifying && (
-            <div className="absolute inset-0 bg-[#0d2e31]/95 flex flex-col items-center justify-center gap-2.5 z-30 animate-fade-in">
+            <div className="absolute inset-0 bg-card/95 flex flex-col items-center justify-center gap-2.5 z-30 animate-fade-in">
               <div className="relative flex items-center justify-center">
                 <Loader2 size={32} className="text-primary animate-spin" />
                 <Sparkles size={14} className="text-primary absolute animate-pulse" />
@@ -1569,7 +1569,7 @@ export function CanvasTile({
 
   return (
     <div
-      className={`absolute pointer-events-auto bg-[#0d2e31] rounded-2xl border flex flex-col shadow-2xl transition-shadow ${isFocused
+      className={`absolute pointer-events-auto bg-card rounded-2xl border flex flex-col shadow-2xl transition-shadow theme-transition ${isFocused
         ? "border-primary shadow-primary/10 ring-2 ring-primary/25"
         : "border-white/10 hover:border-white/20"
         }`}
