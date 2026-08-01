@@ -50,9 +50,7 @@ export function SettingsDrawer({ isOpen, onToggle }: SettingsDrawerProps) {
           });
           if (res.ok) {
             const keyJson = await res.json();
-            if (keyJson.apiKey) {
-              setGeminiKey(keyJson.apiKey);
-            }
+            setGeminiKey(keyJson.apiKey || "");
           }
         } catch (e) {
           console.error("Could not fetch API key securely:", e);
@@ -69,11 +67,12 @@ export function SettingsDrawer({ isOpen, onToggle }: SettingsDrawerProps) {
     geminiSaveTimer.current = setTimeout(async () => {
       try {
         const { data: { session: currentSession } } = await supabase.auth.getSession();
+        if (!currentSession?.access_token) return;
         await fetch("/api/key", {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
-            "Authorization": `Bearer ${currentSession?.access_token || ""}`
+            "Authorization": `Bearer ${currentSession.access_token}`
           },
           body: JSON.stringify({ apiKey: val })
         });

@@ -38,7 +38,7 @@ export function decrypt(text: string): string {
     decrypted += decipher.final("utf8");
     return decrypted;
   } catch (err) {
-    console.error("Decryption failed:", err);
+    console.error("Decryption failed. Ensure API_KEY_ENCRYPTION_SECRET is identical across local & deployment environment variables:", err);
     return "";
   }
 }

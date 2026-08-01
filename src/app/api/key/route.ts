@@ -23,11 +23,13 @@ export async function GET(request: Request) {
       return NextResponse.json({ error: "Profile lookup failed" }, { status: 500 });
     }
 
-    if (!data) {
-      return NextResponse.json({ apiKey: "" });
+    let plainKey = data?.gemini_key ? decrypt(data.gemini_key) : "";
+
+    // Fall back to server environment variable if no profile key is set in DB
+    if (!plainKey && process.env.GEMINI_API_KEY) {
+      plainKey = process.env.GEMINI_API_KEY;
     }
 
-    const plainKey = data.gemini_key ? decrypt(data.gemini_key) : "";
     return NextResponse.json({ apiKey: plainKey });
   } catch (err: any) {
     return NextResponse.json({ error: err.message }, { status: 500 });
