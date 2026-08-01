@@ -13,7 +13,7 @@ export async function POST(request: Request) {
       );
     }
 
-    const { messages, query, todoTasks = [], pomodoroState } = await request.json();
+    const { messages, query, todoTasks = [], pomodoroState, mode, userBio } = await request.json();
 
     let decryptedDbKey = "";
     try {
@@ -39,6 +39,74 @@ export async function POST(request: Request) {
         { error: "Gemini API Key is missing. Please configure it in the Control Center drawer." },
         { status: 400 }
       );
+    }
+
+    // Direct AI Eisenhower Matrix Categorization Mode
+    if (mode === "categorize_matrix") {
+      let bioContext = userBio;
+      if (!bioContext) {
+        try {
+          const authHeader = request.headers.get("Authorization");
+          const token = authHeader?.split(" ")[1];
+          const supabase = getSupabaseServerClient(token);
+          const { data } = await supabase.from("user_profiles").select("user_bio").eq("id", user.id).single();
+          if (data?.user_bio) bioContext = data.user_bio;
+        } catch (e) {}
+      }
+
+      const categorizePrompt = `You are an expert AI productivity assistant. Analyze the user's task list according to their personal role/bio context:
+
+USER ROLE, CONTEXT & PRIORITIES:
+"${bioContext || "General user seeking optimal productivity and task prioritization."}"
+
+CURRENT UNCOMPLETED TASKS TO CLASSIFY INTO THE EISENHOWER MATRIX:
+${todoTasks.map((t: any) => `- ID: ${t.id} | Task: "${t.text}" | Current Urgent: ${t.urgent} | Current Important: ${t.important}`).join("\n")}
+
+EISENHOWER MATRIX CLASSIFICATION RULES:
+- Urgent & Important (Do First / Quad 1): Time-sensitive tasks critical to the user's role, deadlines today/this week, high-impact bugs, key exams/launches.
+- Urgent & Not Important (Delegate / Do Fast / Quad 2): Minor urgent distractions, quick admin items, non-critical interruptions.
+- Not Urgent & Important (Schedule / Quad 3): Strategic goals, learning, deep work, health, major long-term milestones.
+- Not Urgent & Not Important (Eliminate / Quad 4): Low priority, entertainment, trivial items.
+
+Return a JSON array where each object has:
+- "id": string (the exact task ID)
+- "urgent": boolean
+- "important": boolean
+
+Return ONLY valid JSON array. No markdown code blocks.`;
+
+      try {
+        const response = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${actualKey}`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              contents: [{ parts: [{ text: categorizePrompt }] }],
+              generationConfig: {
+                response_mime_type: "application/json",
+                temperature: 0.1,
+              },
+            }),
+          }
+        );
+
+        const aiData = await response.json();
+        const rawText = aiData?.candidates?.[0]?.content?.parts?.[0]?.text;
+        let classified: any[] = [];
+        if (rawText) {
+          try {
+            classified = JSON.parse(rawText);
+          } catch (e) {
+            console.error("Error parsing AI matrix categorization JSON:", e);
+          }
+        }
+
+        return NextResponse.json({ categorizedTasks: classified });
+      } catch (err) {
+        console.error("Error in AI categorization:", err);
+        return NextResponse.json({ categorizedTasks: [] });
+      }
     }
 
     const tasksSummary = todoTasks.length === 0 
@@ -81,7 +149,7 @@ Available Actions:
 16. { "type": "pause_media" } : Pause the ambient study music
 17. { "type": "next_media" } : Play the next song/track
 18. { "type": "previous_media" } : Play the previous song/track
-19. { "type": "select_playlist", "playlistIndex": number } : Change to a playlist by index (0: Lofi Study, 1: Deep Focus, 2: Synthwave, 3: Rainy Day, 4: Classical Focus, 5: Cafe Background)
+19. { "type": "select_playlist", "playlistIndex": number } : Change to a playlist by index (0: Lofi Girl Study Beats, 1: Brainwash Lofi (Binaural), 2: Brown Noise (Deep Focus), 3: White Noise Shield, 4: Rainy Day Study, 5: Synthwave Cyber Focus)
 20. { "type": "move_widget", "widgetType": "todo" | "pomodoro" | "agent-chat" | "media", "gridCol": 1 | 2, "gridRow": 1 | 2 } : Move a widget to another grid slot (use "media" for Ambient Player)
 21. { "type": "set_theme", "theme": "teal" | "blue" | "lavender" | "green" } : Set the workspace style theme
 22. { "type": "set_accent", "accent": "string" } : Set accent color (hex code like #ff0055)

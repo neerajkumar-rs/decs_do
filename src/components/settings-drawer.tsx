@@ -5,6 +5,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import { Check, PanelLeftClose, PanelLeftOpen, ShieldCheck, Flame, Calendar, Music, LogOut, LogIn, BarChart2, Trash2 } from "lucide-react";
 import { useTheme, ThemeType, themes } from "@/lib/theme-context";
 import { supabase } from "@/lib/supabase";
+import { calculateDuolingoStreak, formatLocalDate } from "@/lib/streak";
 
 interface SettingsDrawerProps {
   isOpen: boolean;
@@ -19,6 +20,7 @@ export function SettingsDrawer({ isOpen, onToggle }: SettingsDrawerProps) {
 
   const [cloudDisplayName, setCloudDisplayName] = useState<string | null>(null);
   const [clearedNotice, setClearedNotice] = useState(false);
+  const [streakClearedNotice, setStreakClearedNotice] = useState(false);
 
   const handleClearChatHistory = () => {
     window.dispatchEvent(new Event("decdo-clear-chat-history"));
@@ -26,10 +28,42 @@ export function SettingsDrawer({ isOpen, onToggle }: SettingsDrawerProps) {
     setTimeout(() => setClearedNotice(false), 2000);
   };
 
+  const handleResetStreak = () => {
+    window.dispatchEvent(new Event("decdo-reset-focus-streak"));
+    setStreakClearedNotice(true);
+    setTimeout(() => setStreakClearedNotice(false), 2000);
+  };
+
   // Gemini API Key configs
   const [geminiKey, setGeminiKey] = useState("");
   const [showGeminiKey, setShowGeminiKey] = useState(false);
   const geminiSaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // User Bio & Context configs
+  const [userBio, setUserBio] = useState("");
+  const bioSaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    const savedBio = localStorage.getItem("decdo-user-bio");
+    if (savedBio) setUserBio(savedBio);
+  }, []);
+
+  const handleBioChange = (newBio: string) => {
+    setUserBio(newBio);
+    localStorage.setItem("decdo-user-bio", newBio);
+    window.dispatchEvent(new CustomEvent("decdo-user-bio-updated", { detail: newBio }));
+
+    if (bioSaveTimer.current) clearTimeout(bioSaveTimer.current);
+    bioSaveTimer.current = setTimeout(async () => {
+      if (userId) {
+        try {
+          await supabase.from("user_profiles").update({ user_bio: newBio }).eq("id", userId);
+        } catch (e) {
+          console.error("Error saving user bio to DB:", e);
+        }
+      }
+    }, 800);
+  };
 
   useEffect(() => {
     const { data: { subscription } } = supabase.auth.onAuthStateChange(async (_event, session) => {
@@ -37,14 +71,18 @@ export function SettingsDrawer({ isOpen, onToggle }: SettingsDrawerProps) {
       setUserId(user?.id ?? null);
       setUserEmail(user?.email ?? null);
       if (user) {
-        // Fetch display name from Supabase profile
+        // Fetch display name and bio from Supabase profile
         const { data } = await supabase
           .from("user_profiles")
-          .select("display_name")
+          .select("display_name, user_bio")
           .eq("id", user.id)
           .single();
         if (data?.display_name) {
           setCloudDisplayName(data.display_name);
+        }
+        if (data?.user_bio) {
+          setUserBio(data.user_bio);
+          localStorage.setItem("decdo-user-bio", data.user_bio);
         }
 
         // Fetch decrypted Gemini key securely from our API route
@@ -152,7 +190,7 @@ export function SettingsDrawer({ isOpen, onToggle }: SettingsDrawerProps) {
       }
     }
 
-    // Focus stats — real data only, never generate fake demo data
+    // Focus stats — real data only, calculated using Duolingo rules
     const statsStr = localStorage.getItem("decdo-focus-stats");
     let focusStats = { streak: 0, lastActiveDate: "", dailyMinutes: {} as Record<string, number> };
 
@@ -163,25 +201,23 @@ export function SettingsDrawer({ isOpen, onToggle }: SettingsDrawerProps) {
         console.error(e);
       }
     }
-    // If no data yet, stay at zeros — Supabase sync (in infinite-canvas.tsx) will
-    // populate localStorage once the user's focus_stats are loaded from the DB.
 
-    const todayStr = new Date().toLocaleDateString("en-CA");
-    const focusTimeToday = focusStats.dailyMinutes[todayStr] || 0;
+    const computed = calculateDuolingoStreak(focusStats.dailyMinutes || {});
+    const focusTimeToday = computed.todayMinutes;
 
     const daysOfWeek = ["S", "M", "T", "W", "T", "F", "S"];
     const weeklyTrend = [];
     for (let i = 6; i >= 0; i--) {
       const d = new Date();
       d.setDate(d.getDate() - i);
-      const dateStr = d.toLocaleDateString("en-CA");
+      const dateStr = formatLocalDate(d);
       const dayName = daysOfWeek[d.getDay()];
-      const mins = focusStats.dailyMinutes[dateStr] || 0;
+      const mins = focusStats.dailyMinutes?.[dateStr] || 0;
       weeklyTrend.push({ day: dayName, mins });
     }
 
     setStats({
-      streak: focusStats.streak,
+      streak: computed.streak,
       focusTimeToday,
       completedTasks: completed,
       totalTasks: total,
@@ -416,11 +452,54 @@ export function SettingsDrawer({ isOpen, onToggle }: SettingsDrawerProps) {
                 </div>
               </div>
 
-              {/* SECTION 4: DATA & HISTORY */}
+              {/* SECTION 4: PERSONAL BIO & AI MATRIX CONTEXT */}
+              <div className="flex flex-col gap-3">
+                <h3 className="text-xs font-extrabold text-white/50 uppercase tracking-wider">AI Context & Priorities</h3>
+
+                <div className="bg-black/25 border border-white/5 p-3 rounded-2xl flex flex-col gap-2">
+                  <div className="flex flex-col gap-1">
+                    <span className="text-xs font-bold text-white/90">Personal Bio & Role</span>
+                    <span className="text-[10px] text-white/50 leading-relaxed">
+                      Describe your role, projects, and priorities. The AI uses this context to accurately sort your tasks into the Eisenhower Matrix.
+                    </span>
+                  </div>
+
+                  <textarea
+                    rows={3}
+                    value={userBio}
+                    onChange={(e) => handleBioChange(e.target.value)}
+                    placeholder="e.g. Senior frontend developer preparing for product launch next Friday. Main priorities: high-priority bug fixes & API integration. Low priority: documentation."
+                    className="w-full bg-white/5 border border-white/10 p-2.5 rounded-xl text-xs outline-none focus:border-primary/50 text-white placeholder-white/20 resize-none font-sans leading-relaxed"
+                  />
+                </div>
+              </div>
+
+              {/* SECTION 5: DATA & HISTORY */}
               <div className="flex flex-col gap-3">
                 <h3 className="text-xs font-extrabold text-white/50 uppercase tracking-wider">Chat & Data</h3>
 
                 <div className="flex flex-col gap-2 bg-black/25 border border-white/5 p-3 rounded-2xl">
+                  {/* Reset Streak Row */}
+                  <div className="flex items-center justify-between p-2 rounded-xl hover:bg-white/5 transition-colors border-b border-white/5 pb-2">
+                    <div className="flex items-center gap-2.5">
+                      <div className="h-7 w-7 rounded-lg bg-orange-500/10 border border-orange-500/20 flex items-center justify-center">
+                        <Flame size={14} className="text-orange-500" />
+                      </div>
+                      <div>
+                        <span className="text-xs font-bold text-white/90 block">Reset Streak Days</span>
+                        <span className="text-[9px] text-white/40 block">Wipe streak & restart count</span>
+                      </div>
+                    </div>
+
+                    <button
+                      onClick={handleResetStreak}
+                      className="px-2.5 py-1 bg-orange-500/10 hover:bg-orange-500/20 text-orange-400 border border-orange-500/20 text-[10px] font-bold uppercase rounded-lg transition-colors cursor-pointer"
+                    >
+                      {streakClearedNotice ? "Reset!" : "Reset"}
+                    </button>
+                  </div>
+
+                  {/* Clear Chat Row */}
                   <div className="flex items-center justify-between p-2 rounded-xl hover:bg-white/5 transition-colors">
                     <div className="flex items-center gap-2.5">
                       <div className="h-7 w-7 rounded-lg bg-red-500/10 border border-red-500/20 flex items-center justify-center">

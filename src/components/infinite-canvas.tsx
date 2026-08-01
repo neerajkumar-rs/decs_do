@@ -4,6 +4,7 @@ import React, { useState, useRef, useEffect, useCallback, useImperativeHandle, f
 import { ZoomIn, ZoomOut, Maximize2, Sparkles, HelpCircle, Move } from "lucide-react";
 import { CanvasTile } from "./canvas-tile";
 import { supabase } from "@/lib/supabase";
+import { calculateDuolingoStreak, formatLocalDate, FocusStats } from "@/lib/streak";
 
 export interface ActionItem {
   id: string;
@@ -111,7 +112,7 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, {}>((props, ref) => 
         // Fetch profile tasks, widgets, focus stats, and tool settings
         const { data } = await supabase
           .from("user_profiles")
-          .select("tasks, widgets, focus_stats, pomo_settings, media_settings, todo_settings, chat_messages")
+          .select("tasks, widgets, focus_stats, pomo_settings, media_settings, todo_settings, chat_messages, saved_media_links")
           .eq("id", user.id)
           .single();
 
@@ -153,19 +154,25 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, {}>((props, ref) => 
             await supabase.from("user_profiles").update({ widgets }).eq("id", user.id);
           }
 
-          // Sync focus stats
+          // Sync focus stats & recalculate Duolingo streak dynamically
+          let focusStatsObj: FocusStats = { streak: 0, lastActiveDate: "", dailyMinutes: {} };
           if (data.focus_stats) {
-            localStorage.setItem("decdo-focus-stats", JSON.stringify(data.focus_stats));
-            window.dispatchEvent(new Event("decdo-stats-updated"));
+            focusStatsObj = data.focus_stats;
           } else {
             const localStats = localStorage.getItem("decdo-focus-stats");
             if (localStats) {
-              try {
-                const parsed = JSON.parse(localStats);
-                await supabase.from("user_profiles").update({ focus_stats: parsed }).eq("id", user.id);
-              } catch (e) {}
+              try { focusStatsObj = JSON.parse(localStats); } catch (e) {}
             }
           }
+          // Compute accurate Duolingo streak
+          const computed = calculateDuolingoStreak(focusStatsObj.dailyMinutes || {});
+          focusStatsObj.streak = computed.streak;
+          focusStatsObj.lastActiveDate = computed.lastActiveDate;
+
+          localStorage.setItem("decdo-focus-stats", JSON.stringify(focusStatsObj));
+          window.dispatchEvent(new Event("decdo-stats-updated"));
+          
+          await supabase.from("user_profiles").update({ focus_stats: focusStatsObj }).eq("id", user.id);
 
           // Sync Pomodoro/Focus settings
           if (data.pomo_settings) {
@@ -187,10 +194,13 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, {}>((props, ref) => 
             }));
           }
 
-          // Sync Media settings
+          // Sync Media settings & custom saved links
           if (data.media_settings) {
             localStorage.setItem("decdo-media-settings", JSON.stringify(data.media_settings));
             window.dispatchEvent(new Event("decdo-media-settings-reloaded"));
+          }
+          if ((data as any)?.saved_media_links) {
+            localStorage.setItem("decdo-custom-media-links", JSON.stringify((data as any).saved_media_links));
           }
 
           // Sync Todo view settings
@@ -308,11 +318,44 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, {}>((props, ref) => 
     const handleClearEvent = () => {
       handleClearChatHistory();
     };
+    const handleResetStreak = async () => {
+      const emptyStats: FocusStats = { streak: 0, lastActiveDate: "", dailyMinutes: {} };
+      localStorage.setItem("decdo-focus-stats", JSON.stringify(emptyStats));
+      window.dispatchEvent(new Event("decdo-stats-updated"));
+      if (userId) {
+        try {
+          await supabase
+            .from("user_profiles")
+            .update({ focus_stats: emptyStats, updated_at: new Date().toISOString() })
+            .eq("id", userId);
+        } catch (e) {
+          console.error("Error resetting focus stats:", e);
+        }
+      }
+    };
+    const handleSaveCustomMediaLinks = async (e: Event) => {
+      const links = (e as CustomEvent).detail;
+      localStorage.setItem("decdo-custom-media-links", JSON.stringify(links));
+      if (userId) {
+        try {
+          await supabase
+            .from("user_profiles")
+            .update({ saved_media_links: links, updated_at: new Date().toISOString() })
+            .eq("id", userId);
+        } catch (err) {
+          console.error("Error syncing custom media links:", err);
+        }
+      }
+    };
     window.addEventListener("decdo-clear-chat-history", handleClearEvent);
+    window.addEventListener("decdo-reset-focus-streak", handleResetStreak);
+    window.addEventListener("decdo-save-custom-media-links", handleSaveCustomMediaLinks);
     return () => {
       window.removeEventListener("decdo-clear-chat-history", handleClearEvent);
+      window.removeEventListener("decdo-reset-focus-streak", handleResetStreak);
+      window.removeEventListener("decdo-save-custom-media-links", handleSaveCustomMediaLinks);
     };
-  }, [handleClearChatHistory]);
+  }, [handleClearChatHistory, userId]);
 
   // Sync chat messages to Supabase
   useEffect(() => {
@@ -387,7 +430,7 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, {}>((props, ref) => 
       const focusMins = Math.round(pomoState.focusDuration / 60) || 25;
       
       const statsStr = localStorage.getItem("decdo-focus-stats");
-      let stats = { streak: 0, lastActiveDate: "", dailyMinutes: {} as Record<string, number> };
+      let stats: FocusStats = { streak: 0, lastActiveDate: "", dailyMinutes: {} };
       
       if (statsStr) {
         try {
@@ -397,31 +440,15 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, {}>((props, ref) => 
         }
       }
       
-      const currentDateStr = new Date().toLocaleDateString("en-CA");
-      
-      // Update daily minutes
+      const currentDateStr = formatLocalDate(new Date());
+      stats.dailyMinutes = stats.dailyMinutes || {};
       stats.dailyMinutes[currentDateStr] = (stats.dailyMinutes[currentDateStr] || 0) + focusMins;
       
-      // Update streak
-      if (stats.lastActiveDate) {
-        if (stats.lastActiveDate === currentDateStr) {
-          // Streak remains same
-        } else {
-          const lastDate = new Date(stats.lastActiveDate + "T00:00:00");
-          const currDate = new Date(currentDateStr + "T00:00:00");
-          const diffTime = Math.abs(currDate.getTime() - lastDate.getTime());
-          const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
-          if (diffDays === 1) {
-            stats.streak += 1;
-          } else {
-            stats.streak = 1;
-          }
-        }
-      } else {
-        stats.streak = 1;
-      }
-      
-      stats.lastActiveDate = currentDateStr;
+      // Calculate Duolingo streak dynamically based on daily minutes history
+      const computed = calculateDuolingoStreak(stats.dailyMinutes);
+      stats.streak = computed.streak;
+      stats.lastActiveDate = computed.lastActiveDate;
+
       localStorage.setItem("decdo-focus-stats", JSON.stringify(stats));
       window.dispatchEvent(new Event("decdo-stats-updated"));
 
@@ -1397,9 +1424,54 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, {}>((props, ref) => 
   };
 
   const handleAutoTagTasks = async () => {
-    // Read the messages in state to extract context
-    const chatText = messages.map(m => m.text).join("\n").toLowerCase();
+    const uncompletedTasks = todoTasks.filter(t => !t.completed);
+    if (uncompletedTasks.length === 0) return;
 
+    const userBio = localStorage.getItem("decdo-user-bio") || "";
+
+    try {
+      const sessionRes = await supabase.auth.getSession();
+      const token = sessionRes.data.session?.access_token;
+
+      const res = await fetch("/api/chat", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        body: JSON.stringify({
+          mode: "categorize_matrix",
+          userBio,
+          todoTasks: uncompletedTasks,
+        }),
+      });
+
+      if (res.ok) {
+        const data = await res.json();
+        if (Array.isArray(data.categorizedTasks) && data.categorizedTasks.length > 0) {
+          const map = new Map<string, { urgent: boolean; important: boolean }>();
+          data.categorizedTasks.forEach((item: any) => {
+            if (item.id && typeof item.urgent === "boolean" && typeof item.important === "boolean") {
+              map.set(item.id, { urgent: item.urgent, important: item.important });
+            }
+          });
+
+          setTodoTasks((prev) => prev.map((task) => {
+            if (map.has(task.id)) {
+              const aiCat = map.get(task.id)!;
+              return { ...task, urgent: aiCat.urgent, important: aiCat.important };
+            }
+            return task;
+          }));
+          return;
+        }
+      }
+    } catch (e) {
+      console.warn("AI matrix categorization fetch failed, falling back to context heuristics:", e);
+    }
+
+    // Heuristic context matching fallback
+    const chatText = messages.map(m => m.text).join("\n").toLowerCase();
     setTodoTasks((prev) => prev.map((task) => {
       if (task.completed) return task;
 
@@ -1407,24 +1479,17 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, {}>((props, ref) => 
       let urgent = task.urgent;
       let important = task.important;
 
-      // Heuristic context matching
       const isMentionedInChat = chatText.includes(text.substring(0, Math.min(10, text.length)));
       const chatHasUrgentKey = chatText.includes("urgent") || chatText.includes("asap") || chatText.includes("today") || chatText.includes("now") || chatText.includes("deadline");
-      
+
       if (text.includes("asap") || text.includes("urgent") || text.includes("today") || text.includes("now") || (isMentionedInChat && chatHasUrgentKey)) {
         urgent = true;
       } else if (text.includes("later") || text.includes("whenever") || text.includes("maybe")) {
         urgent = false;
-      } else {
-        urgent = text.length % 2 === 0;
       }
 
       if (text.includes("important") || text.includes("critical") || text.includes("priority") || text.includes("key") || text.includes("exam") || text.includes("work") || isMentionedInChat) {
         important = true;
-      } else if (text.includes("chill") || text.includes("unimportant") || text.includes("minor")) {
-        important = false;
-      } else {
-        important = text.length % 3 !== 0;
       }
 
       return { ...task, urgent, important };
