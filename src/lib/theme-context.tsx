@@ -12,7 +12,7 @@ export interface ThemeConfig {
   name: string;
   /** Solid base background color (hex) */
   background: string;
-  /** CSS gradient string for the canvas background */
+  /** CSS gradient string or solid background for the canvas */
   backgroundCSS: string;
   /** Solid card/widget surface color (hex) */
   card: string;
@@ -26,6 +26,8 @@ export interface ThemeConfig {
   defaultAccent: string;
   /** Design palette — optional, used in the theme picker preview */
   palette: string[];
+  /** Whether this theme is a light mode theme */
+  isLight?: boolean;
 }
 
 // ─── Theme Definitions ───────────────────────────────────────────────────────
@@ -36,51 +38,80 @@ export const themes = {
   teal: {
     id: "teal",
     name: "Ocean Teal",
-    background: "#082326",
-    backgroundCSS: "linear-gradient(to bottom, #0D5C63, #051e20)",
-    card: "#0d2e31",
-    cardOverlay: "rgba(13, 46, 49, 0.95)",
-    sidebar: "#061819",
-    border: "rgba(120, 205, 215, 0.15)",
-    defaultAccent: "#78CDD7",
-    palette: ["#0D5C63", "#247B7B", "#44A1A0", "#78CDD7", "#FFFFFA"],
+    background: "#061A1C",
+    backgroundCSS: "#061A1C",
+    card: "#0E292C",
+    cardOverlay: "rgba(14, 41, 44, 0.95)",
+    sidebar: "#041213",
+    border: "rgba(82, 209, 220, 0.16)",
+    defaultAccent: "#52D1DC",
+    palette: ["#041213", "#061A1C", "#0E292C", "#52D1DC", "#F0FDFD"],
+    isLight: false,
   },
   blue: {
     id: "blue",
     name: "Deep Blue",
-    background: "#011025",
-    backgroundCSS: "linear-gradient(to bottom, #052659, #010815)",
-    card: "#052659",
-    cardOverlay: "rgba(5, 38, 89, 0.95)",
-    sidebar: "#010e20",
-    border: "rgba(126, 160, 197, 0.15)",
-    defaultAccent: "#C2E8FF",
-    palette: ["#011025", "#052659", "#5482B4", "#7EA0C5", "#C2E8FF"],
+    background: "#020C1B",
+    backgroundCSS: "#020C1B",
+    card: "#0A1E3F",
+    cardOverlay: "rgba(10, 30, 63, 0.95)",
+    sidebar: "#010712",
+    border: "rgba(56, 189, 248, 0.16)",
+    defaultAccent: "#38BDF8",
+    palette: ["#010712", "#020C1B", "#0A1E3F", "#38BDF8", "#F0F9FF"],
+    isLight: false,
   },
   lavender: {
     id: "lavender",
     name: "Nordic Rose",
-    background: "#0B1B32",
-    backgroundCSS:
-      "linear-gradient(to bottom, #0D1E4C 0%, #26415E 35%, #C48CB3 70%, #0B1B32 100%)",
-    card: "#26415E",
-    cardOverlay: "rgba(38, 65, 94, 0.95)",
-    sidebar: "#040a14",
-    border: "rgba(196, 140, 179, 0.15)",
-    defaultAccent: "#C48CB3",
-    palette: ["#0D1E4C", "#C48CB3", "#E5C9D7", "#83A6CE", "#26415E", "#0B1B32"],
+    background: "#0D121F",
+    backgroundCSS: "#0D121F",
+    card: "#1A2338",
+    cardOverlay: "rgba(26, 35, 56, 0.95)",
+    sidebar: "#080B14",
+    border: "rgba(232, 121, 249, 0.16)",
+    defaultAccent: "#E879F9",
+    palette: ["#080B14", "#0D121F", "#1A2338", "#E879F9", "#FDF4FF"],
+    isLight: false,
   },
   green: {
     id: "green",
     name: "Sage Green",
-    background: "#1B2727",
-    backgroundCSS: "linear-gradient(to bottom, #3C5148, #121b1b)",
-    card: "#3C5148",
-    cardOverlay: "rgba(60, 81, 72, 0.95)",
-    sidebar: "#0c1212",
-    border: "rgba(178, 197, 130, 0.15)",
-    defaultAccent: "#B2C582",
-    palette: ["#1B2727", "#3C5148", "#688E4E", "#B2C582", "#D5DDDF"],
+    background: "#0F1A15",
+    backgroundCSS: "#0F1A15",
+    card: "#1C2E26",
+    cardOverlay: "rgba(28, 46, 38, 0.95)",
+    sidebar: "#0A120E",
+    border: "rgba(74, 222, 128, 0.16)",
+    defaultAccent: "#4ADE80",
+    palette: ["#0A120E", "#0F1A15", "#1C2E26", "#4ADE80", "#F0FDF4"],
+    isLight: false,
+  },
+  dark: {
+    id: "dark",
+    name: "Minimal Dark",
+    background: "#121316",
+    backgroundCSS: "#121316",
+    card: "#1C1E24",
+    cardOverlay: "rgba(28, 30, 36, 0.95)",
+    sidebar: "#0C0D0F",
+    border: "rgba(255, 255, 255, 0.14)",
+    defaultAccent: "#3B82F6",
+    palette: ["#0C0D0F", "#121316", "#1C1E24", "#3B82F6", "#F8FAFC"],
+    isLight: false,
+  },
+  light: {
+    id: "light",
+    name: "Minimal Light",
+    background: "#F1F5F9",
+    backgroundCSS: "#F1F5F9",
+    card: "#FFFFFF",
+    cardOverlay: "rgba(255, 255, 255, 0.95)",
+    sidebar: "#E2E8F0",
+    border: "rgba(15, 23, 42, 0.12)",
+    defaultAccent: "#2563EB",
+    palette: ["#E2E8F0", "#F1F5F9", "#FFFFFF", "#2563EB", "#0F172A"],
+    isLight: true,
   },
 } as const satisfies Record<string, ThemeConfig>;
 

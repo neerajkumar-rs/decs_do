@@ -349,7 +349,7 @@ export function SettingsDrawer({ isOpen, onToggle }: SettingsDrawerProps) {
                             className="w-2.5 rounded-t bg-primary/45 group-hover:bg-primary transition-all theme-transition"
                             style={{ height: `${heightPercent}%`, minHeight: "4px" }}
                           />
-                          <span className="text-[9px] font-bold text-white/30 group-hover:text-white/70 transition-colors">{item.day}</span>
+                          <span className="text-[9px] font-bold text-muted-foreground transition-colors">{item.day}</span>
                         </div>
                       );
                     })}
@@ -357,37 +357,34 @@ export function SettingsDrawer({ isOpen, onToggle }: SettingsDrawerProps) {
                 </div>
               </div>
 
-              {/* SECTION 2: THEME SELECTOR */}
+              {/* SECTION 2: THEMES & COLOR PICKER */}
               <div className="flex flex-col gap-3">
-                <h3 className="text-xs font-extrabold text-white/50 uppercase tracking-wider">Appearance Themes</h3>
-
-                {/* Theme presets list */}
-                <div className="grid grid-cols-2 gap-2">
+                <h3 className="text-xs font-extrabold text-muted-foreground uppercase tracking-wider">Appearance Themes</h3>
+                <div className="grid grid-cols-2 gap-2.5">
                   {(Object.keys(themes) as ThemeType[]).map((themeKey) => {
                     const config = themes[themeKey];
-                    const isSelected = theme === themeKey;
+                    const isActive = theme === themeKey;
                     return (
                       <button
                         key={themeKey}
                         onClick={() => setTheme(themeKey)}
-                        className={`flex flex-col text-left p-3 rounded-xl border transition-all cursor-pointer bg-black/25 ${isSelected
-                            ? "border-primary bg-white/5 shadow-md shadow-primary/5"
-                            : "border-white/5 hover:border-white/10 hover:bg-white/5"
-                          }`}
+                        className={`p-3 rounded-2xl border text-left transition-all flex flex-col justify-between relative overflow-hidden cursor-pointer ${
+                          isActive
+                            ? "border-primary ring-2 ring-primary/40 bg-foreground/10"
+                            : "border-border hover:border-foreground/20 bg-foreground/5 opacity-80 hover:opacity-100"
+                        }`}
                       >
-                        <span className="text-xs font-bold text-white mb-2">{config.name}</span>
-
+                        <span className="text-xs font-bold text-foreground mb-2">{config.name}</span>
                         <div
-                          className="h-6 w-full rounded-md mb-2 border border-white/15"
+                          className="w-full h-6 rounded-lg mb-2 border border-border shadow-inner"
                           style={{ background: config.backgroundCSS }}
                         />
-
-                        <div className="flex gap-1 mt-auto">
-                          {config.palette.map((c, i) => (
+                        <div className="flex items-center gap-1">
+                          {config.palette.map((color, idx) => (
                             <span
-                              key={i}
-                              className="h-2 w-2 rounded-full border border-black/20"
-                              style={{ backgroundColor: c }}
+                              key={idx}
+                              className="h-2 w-2 rounded-full border border-black/10"
+                              style={{ backgroundColor: color }}
                             />
                           ))}
                         </div>
@@ -398,8 +395,8 @@ export function SettingsDrawer({ isOpen, onToggle }: SettingsDrawerProps) {
 
                 {/* Accent Color dots */}
                 <div className="flex flex-col gap-2 mt-1">
-                  <span className="text-[10px] text-white/40 uppercase font-bold tracking-wider">Highlight Color</span>
-                  <div className="flex flex-wrap gap-2.5 p-3 rounded-xl bg-black/25 border border-white/5">
+                  <span className="text-[10px] text-muted-foreground uppercase font-bold tracking-wider">Highlight Color</span>
+                  <div className="flex flex-wrap gap-2.5 p-3 rounded-xl bg-foreground/5 border border-border">
                     {themes[theme].palette.map((color) => {
                       const isSelected = accent.toLowerCase() === color.toLowerCase();
                       const isLight = ["#fffffa", "#d5dddf", "#c2e8ff", "#e5c9d7"].includes(color.toLowerCase());
@@ -430,21 +427,21 @@ export function SettingsDrawer({ isOpen, onToggle }: SettingsDrawerProps) {
 
               {/* SECTION 3: GEMINI API KEY */}
               <div className="flex flex-col gap-3">
-                <h3 className="text-xs font-extrabold text-white/50 uppercase tracking-wider">Gemini API Key</h3>
+                <h3 className="text-xs font-extrabold text-muted-foreground uppercase tracking-wider">Gemini API Key</h3>
 
-                <div className="flex flex-col gap-2 bg-black/25 border border-white/5 p-3 rounded-2xl">
+                <div className="flex flex-col gap-2 bg-foreground/5 border border-border p-3 rounded-2xl">
                   {/* Gemini API Key Row */}
-                  <div className="flex flex-col gap-1.5 p-2 rounded-xl hover:bg-white/5 transition-colors">
+                  <div className="flex flex-col gap-1.5 p-2 rounded-xl hover:bg-foreground/5 transition-colors">
                     <div className="flex items-center justify-between">
                       <div className="flex items-center gap-2.5">
                         <div className="h-7 w-7 rounded-lg bg-purple-500/10 border border-purple-500/20 flex items-center justify-center">
                           <Flame size={14} className="text-purple-500" />
                         </div>
-                        <span className="text-xs font-bold text-white/80">Gemini AI Key</span>
+                        <span className="text-xs font-bold text-foreground">Gemini AI Key</span>
                       </div>
                       <button
                         onClick={() => setShowGeminiKey(!showGeminiKey)}
-                        className="text-[9px] font-bold text-white/40 hover:text-white transition-colors cursor-pointer outline-none border-none bg-transparent"
+                        className="text-[9px] font-bold text-muted-foreground hover:text-foreground transition-colors cursor-pointer outline-none border-none bg-transparent"
                       >
                         {showGeminiKey ? "Hide" : "Show"}
                       </button>
@@ -460,7 +457,7 @@ export function SettingsDrawer({ isOpen, onToggle }: SettingsDrawerProps) {
                       value={geminiKey}
                       onChange={(e) => handleGeminiKeyChange(e.target.value)}
                       placeholder="AI_KEY..."
-                      className="w-full bg-white/5 border border-white/10 px-3 py-1.5 rounded-lg text-xs outline-none focus:border-primary/50 text-white placeholder-white/20"
+                      className="w-full bg-foreground/5 border border-border px-3 py-1.5 rounded-lg text-xs outline-none focus:border-primary/50 text-foreground placeholder:text-muted-foreground/40"
                       style={{
                         WebkitTextSecurity: showGeminiKey ? "none" : "disc"
                       } as any}
@@ -471,12 +468,12 @@ export function SettingsDrawer({ isOpen, onToggle }: SettingsDrawerProps) {
 
               {/* SECTION 4: PERSONAL BIO & AI MATRIX CONTEXT */}
               <div className="flex flex-col gap-3">
-                <h3 className="text-xs font-extrabold text-white/50 uppercase tracking-wider">AI Context & Priorities</h3>
+                <h3 className="text-xs font-extrabold text-muted-foreground uppercase tracking-wider">AI Context & Priorities</h3>
 
-                <div className="bg-black/25 border border-white/5 p-3 rounded-2xl flex flex-col gap-2">
+                <div className="bg-foreground/5 border border-border p-3 rounded-2xl flex flex-col gap-2">
                   <div className="flex flex-col gap-1">
-                    <span className="text-xs font-bold text-white/90">Personal Bio & Role</span>
-                    <span className="text-[10px] text-white/50 leading-relaxed">
+                    <span className="text-xs font-bold text-foreground">Personal Bio & Role</span>
+                    <span className="text-[10px] text-muted-foreground leading-relaxed">
                       Describe your role, projects, and priorities. The AI uses this context to accurately sort your tasks into the Eisenhower Matrix.
                     </span>
                   </div>
@@ -486,25 +483,25 @@ export function SettingsDrawer({ isOpen, onToggle }: SettingsDrawerProps) {
                     value={userBio}
                     onChange={(e) => handleBioChange(e.target.value)}
                     placeholder="e.g. Senior frontend developer preparing for product launch next Friday. Main priorities: high-priority bug fixes & API integration. Low priority: documentation."
-                    className="w-full bg-white/5 border border-white/10 p-2.5 rounded-xl text-xs outline-none focus:border-primary/50 text-white placeholder-white/20 resize-none font-sans leading-relaxed"
+                    className="w-full bg-foreground/5 border border-border p-2.5 rounded-xl text-xs outline-none focus:border-primary/50 text-foreground placeholder:text-muted-foreground/40 resize-none font-sans leading-relaxed"
                   />
                 </div>
               </div>
 
               {/* SECTION 5: DATA & HISTORY */}
               <div className="flex flex-col gap-3">
-                <h3 className="text-xs font-extrabold text-white/50 uppercase tracking-wider">Chat & Data</h3>
+                <h3 className="text-xs font-extrabold text-muted-foreground uppercase tracking-wider">Chat & Data</h3>
 
-                <div className="flex flex-col gap-2 bg-black/25 border border-white/5 p-3 rounded-2xl">
+                <div className="flex flex-col gap-2 bg-foreground/5 border border-border p-3 rounded-2xl">
                   {/* Reset Streak Row */}
-                  <div className="flex items-center justify-between p-2 rounded-xl hover:bg-white/5 transition-colors border-b border-white/5 pb-2">
+                  <div className="flex items-center justify-between p-2 rounded-xl hover:bg-foreground/5 transition-colors border-b border-border pb-2">
                     <div className="flex items-center gap-2.5">
                       <div className="h-7 w-7 rounded-lg bg-orange-500/10 border border-orange-500/20 flex items-center justify-center">
                         <Flame size={14} className="text-orange-500" />
                       </div>
                       <div>
-                        <span className="text-xs font-bold text-white/90 block">Reset Streak Days</span>
-                        <span className="text-[9px] text-white/40 block">Wipe streak & restart count</span>
+                        <span className="text-xs font-bold text-foreground block">Reset Streak Days</span>
+                        <span className="text-[9px] text-muted-foreground block">Wipe streak & restart count</span>
                       </div>
                     </div>
 
@@ -517,14 +514,14 @@ export function SettingsDrawer({ isOpen, onToggle }: SettingsDrawerProps) {
                   </div>
 
                   {/* Clear Chat Row */}
-                  <div className="flex items-center justify-between p-2 rounded-xl hover:bg-white/5 transition-colors">
+                  <div className="flex items-center justify-between p-2 rounded-xl hover:bg-foreground/5 transition-colors">
                     <div className="flex items-center gap-2.5">
                       <div className="h-7 w-7 rounded-lg bg-red-500/10 border border-red-500/20 flex items-center justify-center">
                         <Trash2 size={14} className="text-red-400" />
                       </div>
                       <div>
-                        <span className="text-xs font-bold text-white/90 block">Clear Chat History</span>
-                        <span className="text-[9px] text-white/40 block">Wipe AI & human conversation logs</span>
+                        <span className="text-xs font-bold text-foreground block">Clear Chat History</span>
+                        <span className="text-[9px] text-muted-foreground block">Wipe AI & human conversation logs</span>
                       </div>
                     </div>
 
@@ -541,13 +538,13 @@ export function SettingsDrawer({ isOpen, onToggle }: SettingsDrawerProps) {
             </div>
 
             {/* SECTION 5: ACCOUNT SETTINGS & PROFILE (Fixed at bottom) */}
-            <div className="flex flex-col gap-3.5 border-t border-white/10 pt-4 mt-auto flex-shrink-0">
-              <div className="flex items-center justify-between bg-black/20 border border-white/5 p-3 rounded-xl">
+            <div className="flex flex-col gap-3.5 border-t border-border pt-4 mt-auto flex-shrink-0">
+              <div className="flex items-center justify-between bg-foreground/5 border border-border p-3 rounded-xl">
                 {/* Initials Avatar */}
                 <div className="flex items-center gap-3">
                   <div className="relative">
                     <div
-                      className="h-10 w-10 rounded-full bg-gradient-to-tr from-primary to-primary/60 flex items-center justify-center text-primary-foreground font-extrabold text-sm border border-white/10 shadow-md theme-transition select-none"
+                      className="h-10 w-10 rounded-full bg-gradient-to-tr from-primary to-primary/60 flex items-center justify-center text-primary-foreground font-extrabold text-sm border border-border shadow-md theme-transition select-none"
                     >
                       {initials}
                     </div>
@@ -557,12 +554,12 @@ export function SettingsDrawer({ isOpen, onToggle }: SettingsDrawerProps) {
                   {/* User details */}
                   <div className="min-w-0">
                     <div className="flex items-center gap-1">
-                      <span className="text-xs font-bold text-white truncate">
+                      <span className="text-xs font-bold text-foreground truncate">
                         {displayName}
                       </span>
                       <ShieldCheck size={13} className="text-primary theme-transition" />
                     </div>
-                    <span className="text-[9px] text-white/40 block truncate">
+                    <span className="text-[9px] text-muted-foreground block truncate">
                       {userEmail}
                     </span>
                   </div>
@@ -571,7 +568,7 @@ export function SettingsDrawer({ isOpen, onToggle }: SettingsDrawerProps) {
                 {/* Log Out Action Button */}
                 <button
                   onClick={handleSignOut}
-                  className="h-8 w-8 rounded-lg hover:bg-white/5 border border-white/5 hover:border-white/15 flex items-center justify-center cursor-pointer transition-colors text-white/60 hover:text-white"
+                  className="h-8 w-8 rounded-lg hover:bg-foreground/5 border border-border flex items-center justify-center cursor-pointer transition-colors text-muted-foreground hover:text-foreground"
                   title="Log Out"
                 >
                   <LogOut size={15} />
@@ -592,7 +589,7 @@ export function SettingsDrawer({ isOpen, onToggle }: SettingsDrawerProps) {
             {/* Open Button at Top */}
             <button
               onClick={onToggle}
-              className="h-8 w-8 rounded-full hover:bg-white/10 transition-colors flex items-center justify-center cursor-pointer text-white/80 hover:text-white"
+              className="h-8 w-8 rounded-full hover:bg-foreground/10 transition-colors flex items-center justify-center cursor-pointer text-muted-foreground hover:text-foreground"
               title="Expand Sidebar"
             >
               <PanelLeftOpen size={18} />
