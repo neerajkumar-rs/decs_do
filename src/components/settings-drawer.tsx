@@ -82,18 +82,22 @@ export function SettingsDrawer({ isOpen, onToggle }: SettingsDrawerProps) {
       setUserId(user?.id ?? null);
       setUserEmail(user?.email ?? null);
       if (user) {
-        // Fetch display name and bio from Supabase profile
-        const { data } = await supabase
-          .from("user_profiles")
-          .select("display_name, user_bio")
-          .eq("id", user.id)
-          .single();
-        if (data?.display_name) {
-          setCloudDisplayName(data.display_name);
-        }
-        if (data?.user_bio) {
-          setUserBio(data.user_bio);
-          localStorage.setItem("decdo-user-bio", data.user_bio);
+        try {
+          // Fetch display name and bio from Supabase profile
+          const { data } = await supabase
+            .from("user_profiles")
+            .select("display_name, user_bio")
+            .eq("id", user.id)
+            .single();
+          if (data?.display_name) {
+            setCloudDisplayName(data.display_name);
+          }
+          if (data?.user_bio) {
+            setUserBio(data.user_bio);
+            localStorage.setItem("decdo-user-bio", data.user_bio);
+          }
+        } catch (e) {
+          console.warn("Could not fetch user profile in SettingsDrawer:", e);
         }
 
         // Only fetch the API key on actual sign-in events (not silent token refreshes).
@@ -116,7 +120,7 @@ export function SettingsDrawer({ isOpen, onToggle }: SettingsDrawerProps) {
               }
             }
           } catch (e) {
-            console.error("Could not fetch API key securely:", e);
+            console.warn("Could not fetch API key securely:", e);
           }
         }
       }

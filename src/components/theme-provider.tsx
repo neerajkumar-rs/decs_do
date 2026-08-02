@@ -58,15 +58,19 @@ export function ThemeProvider({ children }: ThemeProviderProps) {
       const user = session?.user ?? null;
       setUserId(user?.id ?? null);
       if (user) {
-        // Fetch profile theme/accent
-        const { data } = await supabase
-          .from("user_profiles")
-          .select("theme, accent")
-          .eq("id", user.id)
-          .single();
-        if (data) {
-          if (data.theme && themes[data.theme as ThemeType]) setThemeState(data.theme as ThemeType);
-          if (data.accent) setAccentState(data.accent);
+        try {
+          // Fetch profile theme/accent
+          const { data } = await supabase
+            .from("user_profiles")
+            .select("theme, accent")
+            .eq("id", user.id)
+            .single();
+          if (data) {
+            if (data.theme && themes[data.theme as ThemeType]) setThemeState(data.theme as ThemeType);
+            if (data.accent) setAccentState(data.accent);
+          }
+        } catch (e) {
+          console.warn("Could not fetch theme profile:", e);
         }
       }
     });
