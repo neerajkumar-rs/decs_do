@@ -77,7 +77,7 @@ export function SettingsDrawer({ isOpen, onToggle }: SettingsDrawerProps) {
   };
 
   useEffect(() => {
-    const { data: { subscription } } = supabase.auth.onAuthStateChange(async (_event, session) => {
+    const { data: { subscription } } = supabase.auth.onAuthStateChange(async (event, session) => {
       const user = session?.user ?? null;
       setUserId(user?.id ?? null);
       setUserEmail(user?.email ?? null);
@@ -96,22 +96,28 @@ export function SettingsDrawer({ isOpen, onToggle }: SettingsDrawerProps) {
           localStorage.setItem("decdo-user-bio", data.user_bio);
         }
 
-        // Fetch decrypted Gemini key securely from our API route
-        try {
-          const { data: { session: currentSession } } = await supabase.auth.getSession();
-          const res = await fetch("/api/key", {
-            headers: {
-              "Authorization": `Bearer ${currentSession?.access_token || ""}`
+        // Only fetch the API key on actual sign-in events (not silent token refreshes).
+        // Token refresh fires onAuthStateChange every hour and would cause decrypt failures
+        // to blank the field if the user already has their key loaded.
+        if (event === "SIGNED_IN" || event === "INITIAL_SESSION") {
+          try {
+            const { data: { session: currentSession } } = await supabase.auth.getSession();
+            const res = await fetch("/api/key", {
+              headers: {
+                "Authorization": `Bearer ${currentSession?.access_token || ""}`
+              }
+            });
+            if (res.ok) {
+              const keyJson = await res.json();
+              // Only update the field if we actually got a key back.
+              // Never blank out an existing key due to a transient decrypt failure.
+              if (keyJson.apiKey) {
+                setGeminiKey(keyJson.apiKey);
+              }
             }
-          });
-          if (res.ok) {
-            const keyJson = await res.json();
-            if (keyJson.apiKey) {
-              setGeminiKey(keyJson.apiKey);
-            }
+          } catch (e) {
+            console.error("Could not fetch API key securely:", e);
           }
-        } catch (e) {
-          console.error("Could not fetch API key securely:", e);
         }
       }
     });

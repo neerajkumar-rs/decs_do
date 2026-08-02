@@ -26,14 +26,16 @@ export async function POST(request: Request) {
         .eq("id", user.id)
         .single();
       if (data?.gemini_key) {
-        decryptedDbKey = decrypt(data.gemini_key);
+        decryptedDbKey = decrypt(data.gemini_key) ?? "";
       }
     } catch (e) {
       console.warn("Could not retrieve secure profile key for chat:", e);
     }
 
-    // Only use DB key or server env key — never trust a client-supplied key
-    const actualKey = decryptedDbKey || process.env.GEMINI_API_KEY;
+    // In production: only use the user's own DB key — no env fallback.
+    // In local dev: fall back to GEMINI_API_KEY from .env.local for convenience.
+    const isDev = process.env.NODE_ENV !== "production";
+    const actualKey = decryptedDbKey || (isDev ? process.env.GEMINI_API_KEY : undefined);
     if (!actualKey) {
       return NextResponse.json(
         { error: "Gemini API Key is missing. Please configure it in the Control Center drawer." },
