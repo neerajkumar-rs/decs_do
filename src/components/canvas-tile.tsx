@@ -252,16 +252,24 @@ export function CanvasTile({
   const [customUrlError, setCustomUrlError] = useState(""); // Bug #4: tracks invalid URL error message
 
 
-  // Sync saved custom links from localStorage on mount
+  // Sync saved custom links from localStorage on mount and whenever cloud data reloads
   useEffect(() => {
     if (type !== "media" || !isMounted) return;
-    const storedLinks = localStorage.getItem("decdo-custom-media-links");
-    if (storedLinks) {
-      try {
-        const parsed = JSON.parse(storedLinks);
-        if (Array.isArray(parsed)) setSavedCustomLinks(parsed);
-      } catch (e) { }
-    }
+
+    const loadLinks = () => {
+      const storedLinks = localStorage.getItem("decdo-custom-media-links");
+      if (storedLinks) {
+        try {
+          const parsed = JSON.parse(storedLinks);
+          if (Array.isArray(parsed)) setSavedCustomLinks(parsed);
+        } catch (e) { }
+      }
+    };
+
+    loadLinks();
+    // Re-run when cloud profile data is freshly loaded into localStorage
+    window.addEventListener("decdo-media-settings-reloaded", loadLinks);
+    return () => window.removeEventListener("decdo-media-settings-reloaded", loadLinks);
   }, [type, isMounted]);
 
   const handleApplyCustomUrl = (rawUrl: string) => {

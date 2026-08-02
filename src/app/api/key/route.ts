@@ -44,13 +44,8 @@ export async function GET(request: Request) {
       }
     }
 
-    // Fall back to server-side env key only in local dev — never in production.
-    // In production, every user must supply their own key via the settings drawer.
-    const isDev = process.env.NODE_ENV !== "production";
-    if (!plainKey && isDev && process.env.GEMINI_API_KEY) {
-      plainKey = process.env.GEMINI_API_KEY;
-    }
-
+    // API key always comes from the user's DB row — no env fallback in any environment.
+    // Only API_KEY_ENCRYPTION_SECRET belongs in .env.local / Vercel env vars.
     return NextResponse.json({ apiKey: plainKey });
   } catch (err: any) {
     return NextResponse.json({ error: err.message }, { status: 500 });

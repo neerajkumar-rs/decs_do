@@ -107,9 +107,24 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, {}>((props, ref) => 
 
   // Sync with Supabase Auth & load profile state on login
   useEffect(() => {
-    const { data: { subscription } } = supabase.auth.onAuthStateChange(async (_event, session) => {
+    const { data: { subscription } } = supabase.auth.onAuthStateChange(async (event, session) => {
       const user = session?.user ?? null;
       setUserId(user?.id ?? null);
+
+      if (!user) {
+        setIsCloudStateLoaded(false);
+        // Reset refs on logout
+        dbTasksRef.current = null;
+        dbWidgetsRef.current = null;
+        dbMessagesRef.current = null;
+        return;
+      }
+
+      // Only do a full DB load on sign-in / initial page load.
+      // TOKEN_REFRESHED fires silently every ~60 mins and must NOT overwrite
+      // the user's live in-memory state with a potentially stale DB snapshot.
+      if (event !== "SIGNED_IN" && event !== "INITIAL_SESSION") return;
+
       if (user) {
         // Fetch profile tasks, widgets, focus stats, and tool settings
         const { data } = await supabase
@@ -218,12 +233,6 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, {}>((props, ref) => 
           }
         }
         setIsCloudStateLoaded(true);
-      } else {
-        setIsCloudStateLoaded(false);
-        // Reset refs on logout
-        dbTasksRef.current = null;
-        dbWidgetsRef.current = null;
-        dbMessagesRef.current = null;
       }
     });
 
@@ -335,29 +344,33 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, {}>((props, ref) => 
         }
       }
     };
-    const handleSaveCustomMediaLinks = async (e: Event) => {
-      const links = (e as CustomEvent).detail;
-      localStorage.setItem("decdo-custom-media-links", JSON.stringify(links));
-      if (userId) {
-        try {
-          await supabase
-            .from("user_profiles")
-            .update({ saved_media_links: links, updated_at: new Date().toISOString() })
-            .eq("id", userId);
-        } catch (err) {
-          console.error("Error syncing custom media links:", err);
-        }
-      }
-    };
     window.addEventListener("decdo-clear-chat-history", handleClearEvent);
     window.addEventListener("decdo-reset-focus-streak", handleResetStreak);
-    window.addEventListener("decdo-save-custom-media-links", handleSaveCustomMediaLinks);
     return () => {
       window.removeEventListener("decdo-clear-chat-history", handleClearEvent);
       window.removeEventListener("decdo-reset-focus-streak", handleResetStreak);
-      window.removeEventListener("decdo-save-custom-media-links", handleSaveCustomMediaLinks);
     };
   }, [handleClearChatHistory, userId]);
+
+  // Sync custom media links to DB — registered independently of isCloudStateLoaded
+  // so that links saved before the initial DB load completes are never dropped.
+  useEffect(() => {
+    if (!userId) return;
+    const handleSaveCustomMediaLinks = async (e: Event) => {
+      const links = (e as CustomEvent).detail;
+      localStorage.setItem("decdo-custom-media-links", JSON.stringify(links));
+      try {
+        await supabase
+          .from("user_profiles")
+          .update({ saved_media_links: links, updated_at: new Date().toISOString() })
+          .eq("id", userId);
+      } catch (err) {
+        console.error("Error syncing custom media links:", err);
+      }
+    };
+    window.addEventListener("decdo-save-custom-media-links", handleSaveCustomMediaLinks);
+    return () => window.removeEventListener("decdo-save-custom-media-links", handleSaveCustomMediaLinks);
+  }, [userId]);
 
   // Sync chat messages to Supabase
   useEffect(() => {
