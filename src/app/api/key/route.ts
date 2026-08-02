@@ -25,20 +25,29 @@ export async function GET(request: Request) {
 
     let plainKey = "";
     if (data?.gemini_key) {
-      plainKey = decrypt(data.gemini_key);
-      // If a stored key fails to decrypt (e.g. key was encrypted with a former secret),
-      // clean up the invalid ciphertext in DB to prevent log noise
-      if (!plainKey) {
-        supabase
-          .from("user_profiles")
-          .update({ gemini_key: null, updated_at: new Date().toISOString() })
-          .eq("id", user.id)
-          .then(() => {});
+      const decrypted = decrypt(data.gemini_key);
+
+      if (decrypted === null) {
+        // Decryption failed — this means the stored ciphertext is corrupt or was
+        // encrypted with a DIFFERENT secret than the one currently in env.
+        // IMPORTANT: Do NOT delete the user's key here. Instead, log a server-side
+        // warning so the developer can diagnose the issue (e.g. missing/wrong
+        // API_KEY_ENCRYPTION_SECRET in Vercel env vars).
+        console.error(
+          `[key/GET] Failed to decrypt gemini_key for user ${user.id}. ` +
+          "Check that API_KEY_ENCRYPTION_SECRET in Vercel matches the value used when the key was saved."
+        );
+        // Return empty — UI should show "no key" and prompt user to re-enter.
+        // This is safer than silently wiping data that may still be recoverable.
+      } else {
+        plainKey = decrypted;
       }
     }
 
-    // Fall back to server environment variable if no valid profile key is set in DB
-    if (!plainKey && process.env.GEMINI_API_KEY) {
+    // Fall back to server-side env key only in local dev — never in production.
+    // In production, every user must supply their own key via the settings drawer.
+    const isDev = process.env.NODE_ENV !== "production";
+    if (!plainKey && isDev && process.env.GEMINI_API_KEY) {
       plainKey = process.env.GEMINI_API_KEY;
     }
 
