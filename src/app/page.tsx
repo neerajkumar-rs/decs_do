@@ -8,7 +8,7 @@ import { supabase } from "@/lib/supabase";
 import { User } from "@supabase/supabase-js";
 import { 
   Flame, Sparkles, Loader2, KeyRound, Mail, Eye, EyeOff, Bot, 
-  ArrowRight, LayoutGrid, Music, X, User as UserIcon
+  ArrowRight, LayoutGrid, Music, X, User as UserIcon, Hash, RotateCcw
 } from "lucide-react";
 
 export default function Home() {
@@ -29,7 +29,7 @@ export default function Home() {
   
   // Auth Form State
   const [showAuthModal, setShowAuthModal] = useState(false);
-  const [authMode, setAuthMode] = useState<"login" | "register" | "forgot" | "reset" | "setup_invite">("login");
+  const [authMode, setAuthMode] = useState<"login" | "register" | "forgot" | "reset" | "setup_invite" | "otp_request" | "otp_verify">("login");
   const [displayName, setDisplayName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -38,6 +38,12 @@ export default function Home() {
   const [successMsg, setSuccessMsg] = useState("");
   const [authLoading, setAuthLoading] = useState(false);
 
+  // OTP-specific state
+  const [otpEmail, setOtpEmail] = useState("");
+  const [otp, setOtp] = useState(["", "", "", "", "", "", "", ""]);
+  const [otpResendCooldown, setOtpResendCooldown] = useState(0);
+  const otpInputRefs = useRef<(HTMLInputElement | null)[]>([]);
+
   const resetFormState = () => {
     setEmail("");
     setPassword("");
@@ -45,6 +51,44 @@ export default function Home() {
     setErrorMsg("");
     setSuccessMsg("");
     setShowPassword(false);
+    setOtp(["", "", "", "", "", "", "", ""]);
+    setOtpEmail("");
+  };
+
+  // Resend cooldown countdown
+  useEffect(() => {
+    if (otpResendCooldown <= 0) return;
+    const timer = setTimeout(() => setOtpResendCooldown(prev => prev - 1), 1000);
+    return () => clearTimeout(timer);
+  }, [otpResendCooldown]);
+
+  const handleOtpInput = (index: number, value: string) => {
+    // Allow only digits
+    const digit = value.replace(/\D/g, "").slice(-1);
+    const newOtp = [...otp];
+    newOtp[index] = digit;
+    setOtp(newOtp);
+    // Auto-focus next box
+    if (digit && index < 7) {
+      otpInputRefs.current[index + 1]?.focus();
+    }
+  };
+
+  const handleOtpKeyDown = (index: number, e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === "Backspace" && !otp[index] && index > 0) {
+      otpInputRefs.current[index - 1]?.focus();
+    }
+  };
+
+  const handleOtpPaste = (e: React.ClipboardEvent<HTMLInputElement>) => {
+    e.preventDefault();
+    const pasted = e.clipboardData.getData("text").replace(/\D/g, "").slice(0, 8);
+    const newOtp = [...otp];
+    for (let i = 0; i < 8; i++) newOtp[i] = pasted[i] ?? "";
+    setOtp(newOtp);
+    // Focus last filled box
+    const lastIndex = Math.min(pasted.length, 7);
+    otpInputRefs.current[lastIndex]?.focus();
   };
 
   useEffect(() => {
@@ -197,6 +241,39 @@ export default function Home() {
           resetFormState();
           setAuthMode("login");
         }, 3000);
+      } else if (authMode === "otp_request") {
+        const { error } = await supabase.auth.signInWithOtp({
+          email: cleanEmail,
+          options: { shouldCreateUser: false },
+        });
+
+        if (error) throw error;
+
+        setOtpEmail(cleanEmail);
+        setSuccessMsg("Code sent! Check your inbox for the 6-digit code.");
+        setTimeout(() => {
+          setSuccessMsg("");
+          setAuthMode("otp_verify");
+          setOtpResendCooldown(60);
+          setTimeout(() => otpInputRefs.current[0]?.focus(), 100);
+        }, 1200);
+      } else if (authMode === "otp_verify") {
+        const token = otp.join("");
+        if (token.length < 8) {
+          setErrorMsg("Please enter all 8 digits of the code.");
+          setAuthLoading(false);
+          return;
+        }
+
+        const { error } = await supabase.auth.verifyOtp({
+          email: otpEmail,
+          token,
+          type: "email",
+        });
+
+        if (error) throw error;
+        setShowAuthModal(false);
+        resetFormState();
       } else if (authMode === "reset") {
         if (password.length < 6) {
           setErrorMsg("Password must be at least 6 characters long.");
@@ -518,15 +595,14 @@ export default function Home() {
                   {authMode === "forgot" && "Reset Password"}
                   {authMode === "reset" && "Update Password"}
                   {authMode === "setup_invite" && "Complete Account Setup"}
+                  {authMode === "otp_request" && "Email Sign In"}
+                  {authMode === "otp_verify" && "Enter Your Code"}
                 </h2>
                 <div className="flex items-center gap-1.5 text-[11px] text-white/40 font-semibold">
                   {authMode === "forgot" ? (
                     <button 
                       type="button"
-                      onClick={() => {
-                        setAuthMode("login");
-                        resetFormState();
-                      }}
+                      onClick={() => { setAuthMode("login"); resetFormState(); }}
                       className="text-primary hover:underline cursor-pointer font-bold"
                     >
                       Back to Sign In
@@ -535,6 +611,16 @@ export default function Home() {
                     <span>Provide your new credentials.</span>
                   ) : authMode === "setup_invite" ? (
                     <span>Set up your profile name and password to get started.</span>
+                  ) : authMode === "otp_request" ? (
+                    <button
+                      type="button"
+                      onClick={() => { setAuthMode("login"); resetFormState(); }}
+                      className="text-primary hover:underline cursor-pointer font-bold"
+                    >
+                      Back to Sign In
+                    </button>
+                  ) : authMode === "otp_verify" ? (
+                    <span>Code sent to <strong className="text-white/60">{otpEmail}</strong></span>
                   ) : (
                     <>
                       <span>{authMode === "login" ? "New user?" : "Have an account?"}</span>
@@ -585,7 +671,7 @@ export default function Home() {
                 )}
 
                 {/* Email field */}
-                {authMode !== "reset" && authMode !== "setup_invite" && (
+                {authMode !== "reset" && authMode !== "setup_invite" && authMode !== "otp_verify" && (
                   <div className="flex flex-col gap-1.5">
                     <label className="text-[10px] font-black text-white/40 uppercase tracking-widest pl-1">Email Address</label>
                     <div className="relative flex items-center">
@@ -602,9 +688,60 @@ export default function Home() {
                   </div>
                 )}
 
-                {/* Password field */}
-                {/* Password field — shared across all modes that need it */}
-                {authMode !== "forgot" && (
+                {/* OTP 6-box input (otp_verify mode) */}
+                {authMode === "otp_verify" && (
+                  <div className="flex flex-col items-center gap-5 py-2">
+                    <div className="flex items-center gap-2 text-[10px] font-black text-white/40 uppercase tracking-widest">
+                      <Hash size={11} />
+                      <span>Enter 8-Digit Code</span>
+                    </div>
+                    <div className="flex gap-2.5">
+                      {otp.map((digit, i) => (
+                        <input
+                          key={i}
+                          ref={el => { otpInputRefs.current[i] = el; }}
+                          type="text"
+                          inputMode="numeric"
+                          maxLength={1}
+                          value={digit}
+                          onChange={(e) => handleOtpInput(i, e.target.value)}
+                          onKeyDown={(e) => handleOtpKeyDown(i, e)}
+                          onPaste={i === 0 ? handleOtpPaste : undefined}
+                          className="w-11 h-13 text-center text-xl font-black bg-black/30 border-2 border-white/10 rounded-xl outline-none focus:border-primary text-primary transition-all caret-transparent"
+                          style={{ height: "52px" }}
+                        />
+                      ))}
+                    </div>
+                    {/* Resend code */}
+                    <div className="text-[11px] text-white/40 font-semibold">
+                      {otpResendCooldown > 0 ? (
+                        <span>Resend code in <strong className="text-white/60">{otpResendCooldown}s</strong></span>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            setErrorMsg("");
+                            const { error } = await supabase.auth.signInWithOtp({
+                              email: otpEmail,
+                              options: { shouldCreateUser: false },
+                            });
+                            if (error) { setErrorMsg(error.message); return; }
+                            setOtpResendCooldown(60);
+                            setSuccessMsg("New code sent!");
+                            setTimeout(() => setSuccessMsg(""), 2500);
+                          }}
+                          className="flex items-center gap-1.5 text-primary hover:underline cursor-pointer font-bold"
+                        >
+                          <RotateCcw size={10} />
+                          Resend Code
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {/* Password field — shared across password-based modes */}
+                {authMode !== "forgot" && authMode !== "otp_request" && authMode !== "otp_verify" && (
                   <div className="flex flex-col gap-1.5 animate-fade-in">
                     <div className="flex justify-between items-center pl-1 pr-1">
                       <label className="text-[10px] font-black text-white/40 uppercase tracking-widest">
@@ -613,10 +750,7 @@ export default function Home() {
                       {authMode === "login" && (
                         <button
                           type="button"
-                          onClick={() => {
-                            setAuthMode("forgot");
-                            resetFormState();
-                          }}
+                          onClick={() => { setAuthMode("forgot"); resetFormState(); }}
                           className="text-[10px] font-bold text-primary hover:underline cursor-pointer"
                         >
                           Forgot Password?
@@ -644,11 +778,22 @@ export default function Home() {
                   </div>
                 )}
 
+                {/* OTP toggle button — only on login screen */}
+                {authMode === "login" && (
+                  <button
+                    type="button"
+                    onClick={() => { setAuthMode("otp_request"); resetFormState(); }}
+                    className="flex items-center justify-center gap-2 w-full py-2.5 bg-white/5 border border-white/10 hover:border-primary/30 hover:bg-primary/5 text-[11px] font-bold text-white/50 hover:text-primary uppercase tracking-widest rounded-xl transition-all cursor-pointer"
+                  >
+                    <Hash size={11} />
+                    Sign In With Email Code
+                  </button>
+                )}
 
                 <button
                   type="submit"
                   disabled={authLoading}
-                  className="w-full py-3.5 bg-primary text-primary-foreground font-black text-xs uppercase tracking-widest rounded-xl hover:bg-primary/95 transition-colors mt-2 shadow-lg shadow-primary/10 flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+                  className="w-full py-3.5 bg-primary text-primary-foreground font-black text-xs uppercase tracking-widest rounded-xl hover:bg-primary/95 transition-colors shadow-lg shadow-primary/10 flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
                 >
                   {authLoading ? (
                     <>
@@ -662,6 +807,8 @@ export default function Home() {
                       {authMode === "forgot" && "Send Reset Link"}
                       {authMode === "reset" && "Update Password"}
                       {authMode === "setup_invite" && "Complete Setup"}
+                      {authMode === "otp_request" && "Send Code"}
+                      {authMode === "otp_verify" && "Verify & Sign In"}
                     </span>
                   )}
                 </button>
