@@ -6,6 +6,7 @@ import { CanvasTile } from "./canvas-tile";
 import { WorkspaceLoader } from "./workspace-loader";
 import { supabase } from "@/lib/supabase";
 import { calculateDuolingoStreak, formatLocalDate, FocusStats } from "@/lib/streak";
+import { playAlertSound, sendPomodoroNotification, AlertSoundType } from "@/lib/sound-notifications";
 
 export interface ActionItem {
   id: string;
@@ -69,10 +70,17 @@ export interface InfiniteCanvasRef {
   handleAgentCommand: (message: string) => void;
 }
 
-export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, {}>((props, ref) => {
+interface InfiniteCanvasProps {
+  isDemo?: boolean;
+}
+
+export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, InfiniteCanvasProps>(({ isDemo = false }, ref) => {
   const [pan, setPan] = useState({ x: 120, y: 100 });
   const [zoom, setZoom] = useState(1.0);
   const [isPanning, setIsPanning] = useState(false);
+  const [isWheelActive, setIsWheelActive] = useState(false);
+  const wheelEndTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const mousePosRef = useRef<{ x: number; y: number; isInside: boolean }>({ x: 0, y: 0, isInside: false });
   const [widgets, setWidgets] = useState<WidgetData[]>([
     { id: "pomo-1", type: "pomodoro", title: "Focus Timer", x: 150, y: 100, width: 468, height: 455, isFocused: false, gridCol: 1, gridRow: 1 },
     { id: "todo-1", type: "todo", title: "Priority Todo List", x: 750, y: 100, width: 624, height: 680, isFocused: false, gridCol: 2, gridRow: 1 },
@@ -85,6 +93,14 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, {}>((props, ref) => 
     widgetsRef.current = widgets;
   }, [widgets]);
 
+  // Demo-mode default tasks (session-only, never persisted)
+  const DEMO_DEFAULT_TASKS: TodoTask[] = [
+    { id: "demo-1", text: "Set up your workspace layout", completed: false, urgent: true, important: true, pinned: true },
+    { id: "demo-2", text: "Try the AI assistant below", completed: false, urgent: true, important: false, pinned: false },
+    { id: "demo-3", text: "Explore the Pomodoro timer", completed: false, urgent: false, important: true, pinned: false },
+    { id: "demo-4", text: "Check out ambient music player", completed: false, urgent: false, important: false, pinned: false },
+  ];
+
   // Lifted States for Widgets
   const [messages, setMessages] = useState<Message[]>([
     {
@@ -94,8 +110,19 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, {}>((props, ref) => 
       timestamp: new Date()
     }
   ]);
-  const [todoTasks, setTodoTasks] = useState<TodoTask[]>([]);
+  const [todoTasks, setTodoTasks] = useState<TodoTask[]>(isDemo ? [
+    { id: "demo-1", text: "Set up your workspace layout", completed: false, urgent: true, important: true, pinned: true },
+    { id: "demo-2", text: "Try the AI assistant below", completed: false, urgent: true, important: false, pinned: false },
+    { id: "demo-3", text: "Explore the Pomodoro timer", completed: false, urgent: false, important: true, pinned: false },
+    { id: "demo-4", text: "Check out ambient music player", completed: false, urgent: false, important: false, pinned: false },
+  ] : []);
   const [pinnedLimitToast, setPinnedLimitToast] = useState(""); // Bug #5: notify user of pin limit
+  // Demo toast for blocked features
+  const [demoBlockToast, setDemoBlockToast] = useState("");
+  const showDemoToast = (msg: string) => {
+    setDemoBlockToast(msg);
+    setTimeout(() => setDemoBlockToast(""), 3500);
+  };
   const isInitialMount = useRef(true);
 
   const [userId, setUserId] = useState<string | null>(null);
@@ -232,6 +259,13 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, {}>((props, ref) => 
 
   // Handle auth state changes and initial session load
   useEffect(() => {
+    // In demo mode: skip ALL Supabase auth listeners and cloud sync.
+    // Mark as loaded immediately so the workspace renders without waiting.
+    if (isDemo) {
+      setIsCloudStateLoaded(true);
+      return;
+    }
+
     const { data: { subscription } } = supabase.auth.onAuthStateChange(async (_event, session) => {
       const user = session?.user ?? null;
       setUserId(user?.id ?? null);
@@ -256,7 +290,8 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, {}>((props, ref) => 
 
   // Listen to Pomo, Media, and Todo settings change events to push to Supabase
   useEffect(() => {
-    if (!userId || !isCloudStateLoaded) return;
+    // In demo mode: never sync settings to Supabase
+    if (isDemo || !userId || !isCloudStateLoaded) return;
 
     const handlePomoSettingsChange = () => {
       const stored = localStorage.getItem("decdo-pomo-settings");
@@ -344,32 +379,16 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, {}>((props, ref) => 
     const handleClearEvent = () => {
       handleClearChatHistory();
     };
-    const handleResetStreak = async () => {
-      const emptyStats: FocusStats = { streak: 0, lastActiveDate: "", dailyMinutes: {} };
-      localStorage.setItem("decdo-focus-stats", JSON.stringify(emptyStats));
-      window.dispatchEvent(new Event("decdo-stats-updated"));
-      if (userId) {
-        try {
-          await supabase
-            .from("user_profiles")
-            .update({ focus_stats: emptyStats, updated_at: new Date().toISOString() })
-            .eq("id", userId);
-        } catch (e) {
-          console.error("Error resetting focus stats:", e);
-        }
-      }
-    };
     window.addEventListener("decdo-clear-chat-history", handleClearEvent);
-    window.addEventListener("decdo-reset-focus-streak", handleResetStreak);
     return () => {
       window.removeEventListener("decdo-clear-chat-history", handleClearEvent);
-      window.removeEventListener("decdo-reset-focus-streak", handleResetStreak);
     };
   }, [handleClearChatHistory, userId]);
 
   // Sync custom media links to DB — registered independently of isCloudStateLoaded
   useEffect(() => {
-    if (!userId) return;
+    // In demo mode: never sync custom media links (block entirely)
+    if (isDemo || !userId) return;
     const handleSaveCustomMediaLinks = async (e: Event) => {
       const links = (e as CustomEvent).detail;
       localStorage.setItem("decdo-custom-media-links", JSON.stringify(links));
@@ -388,7 +407,7 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, {}>((props, ref) => 
 
   // Debounced Sync for chat messages to Supabase (waits until AI completes typing)
   useEffect(() => {
-    if (!userId || !isCloudStateLoaded) return;
+    if (isDemo || !userId || !isCloudStateLoaded) return;
     if (dbMessagesRef.current === messages) return;
 
     // Do not sync while any message is currently typing (streaming characters)
@@ -415,7 +434,8 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, {}>((props, ref) => 
 
   // Debounced Sync for tasks to Supabase & localStorage
   useEffect(() => {
-    if (!userId || !isCloudStateLoaded) return;
+    // In demo mode: tasks are session-only, never persisted anywhere
+    if (isDemo || !userId || !isCloudStateLoaded) return;
     if (dbTasksRef.current === todoTasks) return;
 
     localStorage.setItem("decdo-tasks", JSON.stringify(todoTasks));
@@ -441,7 +461,7 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, {}>((props, ref) => 
 
   // Debounced Sync for widgets positions to Supabase
   useEffect(() => {
-    if (!userId || !isCloudStateLoaded) return;
+    if (isDemo || !userId || !isCloudStateLoaded) return;
     if (widgets.length === 0) return;
     if (dbWidgetsRef.current === widgets) return;
 
@@ -501,22 +521,23 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, {}>((props, ref) => 
       // Calculate Duolingo streak dynamically based on daily minutes history
       const computed = calculateDuolingoStreak(stats.dailyMinutes);
       stats.streak = computed.streak;
-      stats.lastActiveDate = computed.lastActiveDate;
+      // In demo mode: streak feature is muted/disabled, never persist focus stats
+      if (!isDemo) {
+        localStorage.setItem("decdo-focus-stats", JSON.stringify(stats));
+        window.dispatchEvent(new Event("decdo-stats-updated"));
 
-      localStorage.setItem("decdo-focus-stats", JSON.stringify(stats));
-      window.dispatchEvent(new Event("decdo-stats-updated"));
-
-      if (userId) {
-        supabase
-          .from("user_profiles")
-          .update({ focus_stats: stats, updated_at: new Date().toISOString() })
-          .eq("id", userId)
-          .then(({ error }) => {
-            if (error) console.error("Error syncing focus stats:", error);
-          });
+        if (userId) {
+          supabase
+            .from("user_profiles")
+            .update({ focus_stats: stats, updated_at: new Date().toISOString() })
+            .eq("id", userId)
+            .then(({ error }) => {
+              if (error) console.error("Error syncing focus stats:", error);
+            });
+        }
       }
     }
-  }, [pomoState.completedCycles, userId]);
+  }, [pomoState.completedCycles, userId, isDemo]);
 
   // Auto-link first uncompleted task if activePomoTaskId is null
   useEffect(() => {
@@ -540,6 +561,18 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, {}>((props, ref) => 
             let nextMode: "focus" | "break" | "long-break";
             let nextCompletedCycles = prev.completedCycles ?? 0;
 
+            // Retrieve user alert sound and notification preferences
+            let alertSound: AlertSoundType = "bell";
+            let notifEnabled = true;
+            try {
+              const storedPomo = localStorage.getItem("decdo-pomo-settings");
+              if (storedPomo) {
+                const parsed = JSON.parse(storedPomo);
+                if (parsed.alertSound) alertSound = parsed.alertSound;
+                if (typeof parsed.notifEnabled === "boolean") notifEnabled = parsed.notifEnabled;
+              }
+            } catch (e) {}
+
             if (prev.mode === "focus") {
               nextCompletedCycles += 1;
               const intervalCount = prev.longBreakInterval ?? 4;
@@ -548,8 +581,20 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, {}>((props, ref) => 
               } else {
                 nextMode = "break";
               }
+
+              // Play Focus Completion Sound & Notification
+              playAlertSound(alertSound, "Nice work, rest now.");
+              if (notifEnabled) {
+                sendPomodoroNotification("Focus Session Completed! 🍅", "Nice work, rest now.");
+              }
             } else {
               nextMode = "focus";
+
+              // Play Break Ended Sound & Notification
+              playAlertSound(alertSound, "Let's get to work!");
+              if (notifEnabled) {
+                sendPomodoroNotification("Break Ended! ⚡", "Let's get to work!");
+              }
             }
 
             let nextDuration = prev.focusDuration;
@@ -855,9 +900,6 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, {}>((props, ref) => 
               focusWidget("media-1");
             }
             break;
-          case "reset_focus_streak":
-            window.dispatchEvent(new Event("decdo-reset-focus-streak"));
-            break;
           case "update_user_bio":
             if (typeof action.bio === "string") {
               localStorage.setItem("decdo-user-bio", action.bio);
@@ -905,6 +947,8 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, {}>((props, ref) => 
     setMessages((prev) => {
       const recentMessages = prev.filter(m => m.id !== aiMsgId).slice(-15);
 
+      const demoKey = isDemo ? (sessionStorage.getItem("decdo-demo-gemini-key") || "") : undefined;
+
       supabase.auth.getSession().then(({ data: { session } }) => {
         fetch("/api/chat", {
           method: "POST",
@@ -915,6 +959,7 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, {}>((props, ref) => 
           body: JSON.stringify({
             messages: recentMessages,
             query: messageText,
+            clientApiKey: demoKey,
             todoTasks: todoTasks,
             pomodoroState: {
               mode: pomoState.mode,
@@ -998,37 +1043,70 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, {}>((props, ref) => 
     const canvas = canvasRef.current;
     if (!canvas) return;
 
-    // Helper to traverse ancestors and find if any are scrollable
-    const findScrollableParent = (el: HTMLElement | null): HTMLElement | null => {
+    // Helper to traverse ancestors and find if any are actively scrollable in the wheel's direction
+    const findActivelyScrollableParent = (el: HTMLElement | null, deltaY: number, deltaX: number): HTMLElement | null => {
       if (!el || el === canvas) return null;
       const style = window.getComputedStyle(el);
       const overflowY = style.overflowY;
       const overflowX = style.overflowX;
 
-      const hasScrollY = (overflowY === "auto" || overflowY === "scroll") && el.scrollHeight > el.clientHeight;
-      const hasScrollX = (overflowX === "auto" || overflowX === "scroll") && el.scrollWidth > el.clientWidth;
+      const canScrollY = (overflowY === "auto" || overflowY === "scroll") && el.scrollHeight > el.clientHeight + 2;
+      const canScrollX = (overflowX === "auto" || overflowX === "scroll") && el.scrollWidth > el.clientWidth + 2;
 
-      if (hasScrollY || hasScrollX) {
-        return el;
+      if (canScrollY) {
+        const atTop = el.scrollTop <= 1 && deltaY < 0;
+        const atBottom = el.scrollTop + el.clientHeight >= el.scrollHeight - 1 && deltaY > 0;
+        if (!atTop && !atBottom) {
+          return el;
+        }
       }
-      return findScrollableParent(el.parentElement);
+
+      if (canScrollX) {
+        const atLeft = el.scrollLeft <= 1 && (deltaX < 0 || deltaY < 0);
+        const atRight = el.scrollLeft + el.clientWidth >= el.scrollWidth - 1 && (deltaX > 0 || deltaY > 0);
+        if (!atLeft && !atRight) {
+          return el;
+        }
+      }
+
+      return findActivelyScrollableParent(el.parentElement, deltaY, deltaX);
     };
 
     // 1. NATIVE WHEEL LISTENER (passive: false)
     const handleNativeWheel = (e: WheelEvent) => {
-      // Pinch-to-zoom (ctrlKey is true)
-      if (e.ctrlKey) {
+      const rect = canvas.getBoundingClientRect();
+      const mouseX = e.clientX - rect.left;
+      const mouseY = e.clientY - rect.top;
+      mousePosRef.current = { x: mouseX, y: mouseY, isInside: true };
+
+      // Zooming with wheel: Ctrl/Cmd key (trackpad pinch or Ctrl+wheel) OR Alt key (standard 2D canvas zoom)
+      const isZoomGesture = e.ctrlKey || e.metaKey || e.altKey;
+
+      if (isZoomGesture) {
         e.preventDefault();
-        const damping = 0.003;
+
+        // Enable wheel active mode (disables CSS transition lag for instant 60fps response)
+        setIsWheelActive(true);
+        if (wheelEndTimeout.current) clearTimeout(wheelEndTimeout.current);
+        wheelEndTimeout.current = setTimeout(() => {
+          setIsWheelActive(false);
+        }, 150);
+
+        // Detect discrete mouse wheel step vs continuous trackpad gesture
+        const isDiscreteWheel = e.deltaMode !== 0 || Math.abs(e.deltaY) >= 40;
+
         setZoom((prevZoom) => {
-          const zoomFactor = Math.exp(-e.deltaY * damping);
-          const nextZoom = Math.min(2.0, Math.max(0.2, prevZoom * zoomFactor));
+          let zoomFactor: number;
+          if (isDiscreteWheel) {
+            // Smooth, gentle fixed step per wheel notch (~6.5%)
+            zoomFactor = e.deltaY < 0 ? 1.065 : 0.938;
+          } else {
+            // Continuous progressive damping for trackpad pinch
+            zoomFactor = Math.exp(-e.deltaY * 0.0035);
+          }
+          const nextZoom = Math.min(2.5, Math.max(0.2, prevZoom * zoomFactor));
 
           setPan((prevPan) => {
-            const rect = canvas.getBoundingClientRect();
-            const mouseX = e.clientX - rect.left;
-            const mouseY = e.clientY - rect.top;
-
             const canvasX = (mouseX - prevPan.x) / prevZoom;
             const canvasY = (mouseY - prevPan.y) / prevZoom;
 
@@ -1043,9 +1121,15 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, {}>((props, ref) => 
         return;
       }
 
-      // If spacebar is held down, we override widget scroll entirely and pan the canvas
+      // Spacebar is held down: pan canvas regardless of where cursor is
       if (spacePressedRef.current) {
         e.preventDefault();
+        setIsWheelActive(true);
+        if (wheelEndTimeout.current) clearTimeout(wheelEndTimeout.current);
+        wheelEndTimeout.current = setTimeout(() => {
+          setIsWheelActive(false);
+        }, 150);
+
         setPan((prevPan) => ({
           x: prevPan.x - e.deltaX,
           y: prevPan.y - e.deltaY
@@ -1053,30 +1137,36 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, {}>((props, ref) => 
         return;
       }
 
-      // Trackpad/mouse panning with scroll session lock to prevent stuck states
-      if (scrollSessionTimeout.current) {
-        clearTimeout(scrollSessionTimeout.current);
+      // Check if cursor is actively scrolling an internal scrollable widget element (e.g. task list, chat logs)
+      const scrollable = findActivelyScrollableParent(e.target as HTMLElement, e.deltaY, e.deltaX);
+      if (scrollable) {
+        // Natural internal widget scroll — do not preventDefault and let browser scroll the element
+        return;
       }
 
-      if (!scrollSessionTarget.current) {
-        const scrollable = findScrollableParent(e.target as HTMLElement);
-        scrollSessionTarget.current = scrollable || canvas;
-      }
+      // Cursor is on canvas background or over non-scrollable widget surfaces: pan canvas smoothly!
+      e.preventDefault();
+      setIsWheelActive(true);
+      if (wheelEndTimeout.current) clearTimeout(wheelEndTimeout.current);
+      wheelEndTimeout.current = setTimeout(() => {
+        setIsWheelActive(false);
+      }, 150);
 
-      // Reset scroll session lock after 200ms of inactivity
-      scrollSessionTimeout.current = setTimeout(() => {
-        scrollSessionTarget.current = null;
-      }, 200);
-
-      if (scrollSessionTarget.current === canvas) {
-        e.preventDefault();
+      // Shift key + scroll wheel = Horizontal Pan
+      if (e.shiftKey) {
+        const delta = e.deltaY !== 0 ? e.deltaY : e.deltaX;
         setPan((prevPan) => ({
-          x: prevPan.x - e.deltaX,
-          y: prevPan.y - e.deltaY
+          x: prevPan.x - delta,
+          y: prevPan.y
         }));
-      } else {
-        // Let natural widget scrolling happen
+        return;
       }
+
+      // Normal scroll wheel = Vertical Pan (and horizontal if trackpad deltaX)
+      setPan((prevPan) => ({
+        x: prevPan.x - e.deltaX,
+        y: prevPan.y - e.deltaY
+      }));
     };
 
     // 2. NATIVE TOUCH LISTENERS (Pinch & Pan)
@@ -1108,7 +1198,7 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, {}>((props, ref) => 
         });
       } else if (e.touches.length === 1) {
         const target = e.target as HTMLElement;
-        const scrollable = findScrollableParent(target);
+        const scrollable = findActivelyScrollableParent(target, 0, 0);
 
         // If Spacebar is pressed, force touch to pan the canvas and ignore widget scroll
         if (spacePressedRef.current) {
@@ -1240,6 +1330,14 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, {}>((props, ref) => 
   };
 
   const handleMouseMove = (e: React.MouseEvent) => {
+    if (canvasRef.current) {
+      const rect = canvasRef.current.getBoundingClientRect();
+      mousePosRef.current = {
+        x: e.clientX - rect.left,
+        y: e.clientY - rect.top,
+        isInside: true
+      };
+    }
     if (!isPanning) return;
     const dx = e.clientX - startDragOffset.current.x;
     const dy = e.clientY - startDragOffset.current.y;
@@ -1256,17 +1354,17 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, {}>((props, ref) => 
   const zoomIn = () => {
     if (canvasRef.current) {
       const rect = canvasRef.current.getBoundingClientRect();
-      const centerX = rect.width / 2;
-      const centerY = rect.height / 2;
+      const anchorX = mousePosRef.current.isInside && mousePosRef.current.x > 0 ? mousePosRef.current.x : rect.width / 2;
+      const anchorY = mousePosRef.current.isInside && mousePosRef.current.y > 0 ? mousePosRef.current.y : rect.height / 2;
 
       setZoom((prevZoom) => {
-        const nextZoom = Math.min(2.0, prevZoom * 1.15);
+        const nextZoom = Math.min(2.5, prevZoom * 1.18);
         setPan((prevPan) => {
-          const canvasX = (centerX - prevPan.x) / prevZoom;
-          const canvasY = (centerY - prevPan.y) / prevZoom;
+          const canvasX = (anchorX - prevPan.x) / prevZoom;
+          const canvasY = (anchorY - prevPan.y) / prevZoom;
           return {
-            x: centerX - canvasX * nextZoom,
-            y: centerY - canvasY * nextZoom
+            x: anchorX - canvasX * nextZoom,
+            y: anchorY - canvasY * nextZoom
           };
         });
         return nextZoom;
@@ -1277,17 +1375,17 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, {}>((props, ref) => 
   const zoomOut = () => {
     if (canvasRef.current) {
       const rect = canvasRef.current.getBoundingClientRect();
-      const centerX = rect.width / 2;
-      const centerY = rect.height / 2;
+      const anchorX = mousePosRef.current.isInside && mousePosRef.current.x > 0 ? mousePosRef.current.x : rect.width / 2;
+      const anchorY = mousePosRef.current.isInside && mousePosRef.current.y > 0 ? mousePosRef.current.y : rect.height / 2;
 
       setZoom((prevZoom) => {
-        const nextZoom = Math.max(0.2, prevZoom / 1.15);
+        const nextZoom = Math.max(0.2, prevZoom / 1.18);
         setPan((prevPan) => {
-          const canvasX = (centerX - prevPan.x) / prevZoom;
-          const canvasY = (centerY - prevPan.y) / prevZoom;
+          const canvasX = (anchorX - prevPan.x) / prevZoom;
+          const canvasY = (anchorY - prevPan.y) / prevZoom;
           return {
-            x: centerX - canvasX * nextZoom,
-            y: centerY - canvasY * nextZoom
+            x: anchorX - canvasX * nextZoom,
+            y: anchorY - canvasY * nextZoom
           };
         });
         return nextZoom;
@@ -1510,6 +1608,12 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, {}>((props, ref) => 
   };
 
   const handleAutoTagTasks = async () => {
+    // In demo mode: block AI tagging and prompt sign-up
+    if (isDemo) {
+      showDemoToast("✨ AI task tagging requires an account. Sign up to unlock!");
+      return;
+    }
+
     const uncompletedTasks = todoTasks.filter(t => !t.completed);
     if (uncompletedTasks.length === 0) return;
 
@@ -1518,6 +1622,8 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, {}>((props, ref) => 
     try {
       const sessionRes = await supabase.auth.getSession();
       const token = sessionRes.data.session?.access_token;
+
+      const demoKey = isDemo ? (sessionStorage.getItem("decdo-demo-gemini-key") || "") : undefined;
 
       const res = await fetch("/api/chat", {
         method: "POST",
@@ -1528,6 +1634,7 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, {}>((props, ref) => 
         body: JSON.stringify({
           mode: "categorize_matrix",
           userBio,
+          clientApiKey: demoKey,
           todoTasks: uncompletedTasks,
         }),
       });
@@ -1630,6 +1737,25 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, {}>((props, ref) => 
         isRunning: false,
       };
     });
+
+    if (!isDemo && userId) {
+      setTimeout(() => {
+        try {
+          const stored = localStorage.getItem("decdo-pomo-settings");
+          const settings = stored ? JSON.parse(stored) : {
+            focusDuration: focusMins * 60,
+            breakDuration: breakMins * 60,
+            longBreakDuration: longBreakMins * 60,
+            longBreakInterval,
+            autoStartBreaks,
+            autoStartFocus,
+          };
+          supabase.from("user_profiles").update({ pomo_settings: settings, updated_at: new Date().toISOString() }).eq("id", userId).then(({ error }) => {
+            if (error) console.error("Error syncing pomo settings:", error);
+          });
+        } catch (e) {}
+      }, 50);
+    }
   };
 
 
@@ -1642,12 +1768,14 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, {}>((props, ref) => 
       onMouseDown={handleMouseDown}
       onMouseMove={handleMouseMove}
       onMouseUp={handleMouseUp}
-      onMouseLeave={handleMouseUp}
+      onMouseEnter={() => { mousePosRef.current.isInside = true; }}
+      onMouseLeave={() => { mousePosRef.current.isInside = false; handleMouseUp(); }}
       className={`relative w-full h-full overflow-hidden select-none canvas-bg z-10 ${isSpacePressed ? "space-panning" : ""
         } ${isPanning ? "cursor-grabbing is-panning" : "cursor-grab"
         }`}
       style={{ touchAction: "none" }}
     >
+
       {/* Dynamic Dotted Paper Grid Background */}
       <div
         className="absolute inset-0 pointer-events-none canvas-bg"
@@ -1664,7 +1792,7 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, {}>((props, ref) => 
         className="absolute origin-top-left pointer-events-none"
         style={{
           transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
-          transition: isPanning ? "none" : "transform 0.3s cubic-bezier(0.2, 0.8, 0.2, 1)",
+          transition: (isPanning || isWheelActive) ? "none" : "transform 0.35s cubic-bezier(0.2, 0.8, 0.2, 1)",
         }}
       >
         {/* Render draggable tiles */}
@@ -1685,6 +1813,7 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, {}>((props, ref) => 
               height={tileHeight}
               zoom={zoom}
               isFocused={widget.isFocused}
+              isDemo={isDemo}
               onMove={(x, y) => handleWidgetMove(widget.id, x, y)}
               onDragEnd={() => handleDragEnd(widget.id)}
               onResize={(w, h) => handleWidgetResize(widget.id, w, h)}
@@ -1802,6 +1931,13 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, {}>((props, ref) => 
       {pinnedLimitToast && (
         <div className="absolute bottom-24 left-1/2 -translate-x-1/2 bg-amber-500/20 border border-amber-400/40 text-amber-300 text-xs font-bold px-4 py-2 rounded-xl shadow-xl backdrop-blur-md pointer-events-none z-50 animate-pulse">
           ⭐ {pinnedLimitToast}
+        </div>
+      )}
+
+      {/* Demo feature-blocked toast */}
+      {demoBlockToast && (
+        <div className="absolute bottom-24 left-1/2 -translate-x-1/2 bg-primary/20 border border-primary/40 text-primary text-xs font-bold px-5 py-2.5 rounded-xl shadow-xl backdrop-blur-md pointer-events-none z-50">
+          {demoBlockToast}
         </div>
       )}
 
