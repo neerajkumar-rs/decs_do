@@ -77,6 +77,9 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, InfiniteCanvasProps>
   const [pan, setPan] = useState({ x: 120, y: 100 });
   const [zoom, setZoom] = useState(1.0);
   const [isPanning, setIsPanning] = useState(false);
+  const [isWheelActive, setIsWheelActive] = useState(false);
+  const wheelEndTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const mousePosRef = useRef<{ x: number; y: number; isInside: boolean }>({ x: 0, y: 0, isInside: false });
   const [widgets, setWidgets] = useState<WidgetData[]>([
     { id: "pomo-1", type: "pomodoro", title: "Focus Timer", x: 150, y: 100, width: 468, height: 455, isFocused: false, gridCol: 1, gridRow: 1 },
     { id: "todo-1", type: "todo", title: "Priority Todo List", x: 750, y: 100, width: 624, height: 680, isFocused: false, gridCol: 2, gridRow: 1 },
@@ -1015,37 +1018,70 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, InfiniteCanvasProps>
     const canvas = canvasRef.current;
     if (!canvas) return;
 
-    // Helper to traverse ancestors and find if any are scrollable
-    const findScrollableParent = (el: HTMLElement | null): HTMLElement | null => {
+    // Helper to traverse ancestors and find if any are actively scrollable in the wheel's direction
+    const findActivelyScrollableParent = (el: HTMLElement | null, deltaY: number, deltaX: number): HTMLElement | null => {
       if (!el || el === canvas) return null;
       const style = window.getComputedStyle(el);
       const overflowY = style.overflowY;
       const overflowX = style.overflowX;
 
-      const hasScrollY = (overflowY === "auto" || overflowY === "scroll") && el.scrollHeight > el.clientHeight;
-      const hasScrollX = (overflowX === "auto" || overflowX === "scroll") && el.scrollWidth > el.clientWidth;
+      const canScrollY = (overflowY === "auto" || overflowY === "scroll") && el.scrollHeight > el.clientHeight + 2;
+      const canScrollX = (overflowX === "auto" || overflowX === "scroll") && el.scrollWidth > el.clientWidth + 2;
 
-      if (hasScrollY || hasScrollX) {
-        return el;
+      if (canScrollY) {
+        const atTop = el.scrollTop <= 1 && deltaY < 0;
+        const atBottom = el.scrollTop + el.clientHeight >= el.scrollHeight - 1 && deltaY > 0;
+        if (!atTop && !atBottom) {
+          return el;
+        }
       }
-      return findScrollableParent(el.parentElement);
+
+      if (canScrollX) {
+        const atLeft = el.scrollLeft <= 1 && (deltaX < 0 || deltaY < 0);
+        const atRight = el.scrollLeft + el.clientWidth >= el.scrollWidth - 1 && (deltaX > 0 || deltaY > 0);
+        if (!atLeft && !atRight) {
+          return el;
+        }
+      }
+
+      return findActivelyScrollableParent(el.parentElement, deltaY, deltaX);
     };
 
     // 1. NATIVE WHEEL LISTENER (passive: false)
     const handleNativeWheel = (e: WheelEvent) => {
-      // Pinch-to-zoom (ctrlKey is true)
-      if (e.ctrlKey) {
+      const rect = canvas.getBoundingClientRect();
+      const mouseX = e.clientX - rect.left;
+      const mouseY = e.clientY - rect.top;
+      mousePosRef.current = { x: mouseX, y: mouseY, isInside: true };
+
+      // Zooming with wheel: Ctrl/Cmd key (trackpad pinch or Ctrl+wheel) OR Alt key (standard 2D canvas zoom)
+      const isZoomGesture = e.ctrlKey || e.metaKey || e.altKey;
+
+      if (isZoomGesture) {
         e.preventDefault();
-        const damping = 0.003;
+
+        // Enable wheel active mode (disables CSS transition lag for instant 60fps response)
+        setIsWheelActive(true);
+        if (wheelEndTimeout.current) clearTimeout(wheelEndTimeout.current);
+        wheelEndTimeout.current = setTimeout(() => {
+          setIsWheelActive(false);
+        }, 150);
+
+        // Detect discrete mouse wheel step vs continuous trackpad gesture
+        const isDiscreteWheel = e.deltaMode !== 0 || Math.abs(e.deltaY) >= 40;
+
         setZoom((prevZoom) => {
-          const zoomFactor = Math.exp(-e.deltaY * damping);
-          const nextZoom = Math.min(2.0, Math.max(0.2, prevZoom * zoomFactor));
+          let zoomFactor: number;
+          if (isDiscreteWheel) {
+            // Smooth, gentle fixed step per wheel notch (~6.5%)
+            zoomFactor = e.deltaY < 0 ? 1.065 : 0.938;
+          } else {
+            // Continuous progressive damping for trackpad pinch
+            zoomFactor = Math.exp(-e.deltaY * 0.0035);
+          }
+          const nextZoom = Math.min(2.5, Math.max(0.2, prevZoom * zoomFactor));
 
           setPan((prevPan) => {
-            const rect = canvas.getBoundingClientRect();
-            const mouseX = e.clientX - rect.left;
-            const mouseY = e.clientY - rect.top;
-
             const canvasX = (mouseX - prevPan.x) / prevZoom;
             const canvasY = (mouseY - prevPan.y) / prevZoom;
 
@@ -1060,9 +1096,15 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, InfiniteCanvasProps>
         return;
       }
 
-      // If spacebar is held down, we override widget scroll entirely and pan the canvas
+      // Spacebar is held down: pan canvas regardless of where cursor is
       if (spacePressedRef.current) {
         e.preventDefault();
+        setIsWheelActive(true);
+        if (wheelEndTimeout.current) clearTimeout(wheelEndTimeout.current);
+        wheelEndTimeout.current = setTimeout(() => {
+          setIsWheelActive(false);
+        }, 150);
+
         setPan((prevPan) => ({
           x: prevPan.x - e.deltaX,
           y: prevPan.y - e.deltaY
@@ -1070,30 +1112,36 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, InfiniteCanvasProps>
         return;
       }
 
-      // Trackpad/mouse panning with scroll session lock to prevent stuck states
-      if (scrollSessionTimeout.current) {
-        clearTimeout(scrollSessionTimeout.current);
+      // Check if cursor is actively scrolling an internal scrollable widget element (e.g. task list, chat logs)
+      const scrollable = findActivelyScrollableParent(e.target as HTMLElement, e.deltaY, e.deltaX);
+      if (scrollable) {
+        // Natural internal widget scroll — do not preventDefault and let browser scroll the element
+        return;
       }
 
-      if (!scrollSessionTarget.current) {
-        const scrollable = findScrollableParent(e.target as HTMLElement);
-        scrollSessionTarget.current = scrollable || canvas;
-      }
+      // Cursor is on canvas background or over non-scrollable widget surfaces: pan canvas smoothly!
+      e.preventDefault();
+      setIsWheelActive(true);
+      if (wheelEndTimeout.current) clearTimeout(wheelEndTimeout.current);
+      wheelEndTimeout.current = setTimeout(() => {
+        setIsWheelActive(false);
+      }, 150);
 
-      // Reset scroll session lock after 200ms of inactivity
-      scrollSessionTimeout.current = setTimeout(() => {
-        scrollSessionTarget.current = null;
-      }, 200);
-
-      if (scrollSessionTarget.current === canvas) {
-        e.preventDefault();
+      // Shift key + scroll wheel = Horizontal Pan
+      if (e.shiftKey) {
+        const delta = e.deltaY !== 0 ? e.deltaY : e.deltaX;
         setPan((prevPan) => ({
-          x: prevPan.x - e.deltaX,
-          y: prevPan.y - e.deltaY
+          x: prevPan.x - delta,
+          y: prevPan.y
         }));
-      } else {
-        // Let natural widget scrolling happen
+        return;
       }
+
+      // Normal scroll wheel = Vertical Pan (and horizontal if trackpad deltaX)
+      setPan((prevPan) => ({
+        x: prevPan.x - e.deltaX,
+        y: prevPan.y - e.deltaY
+      }));
     };
 
     // 2. NATIVE TOUCH LISTENERS (Pinch & Pan)
@@ -1125,7 +1173,7 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, InfiniteCanvasProps>
         });
       } else if (e.touches.length === 1) {
         const target = e.target as HTMLElement;
-        const scrollable = findScrollableParent(target);
+        const scrollable = findActivelyScrollableParent(target, 0, 0);
 
         // If Spacebar is pressed, force touch to pan the canvas and ignore widget scroll
         if (spacePressedRef.current) {
@@ -1257,6 +1305,14 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, InfiniteCanvasProps>
   };
 
   const handleMouseMove = (e: React.MouseEvent) => {
+    if (canvasRef.current) {
+      const rect = canvasRef.current.getBoundingClientRect();
+      mousePosRef.current = {
+        x: e.clientX - rect.left,
+        y: e.clientY - rect.top,
+        isInside: true
+      };
+    }
     if (!isPanning) return;
     const dx = e.clientX - startDragOffset.current.x;
     const dy = e.clientY - startDragOffset.current.y;
@@ -1273,17 +1329,17 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, InfiniteCanvasProps>
   const zoomIn = () => {
     if (canvasRef.current) {
       const rect = canvasRef.current.getBoundingClientRect();
-      const centerX = rect.width / 2;
-      const centerY = rect.height / 2;
+      const anchorX = mousePosRef.current.isInside && mousePosRef.current.x > 0 ? mousePosRef.current.x : rect.width / 2;
+      const anchorY = mousePosRef.current.isInside && mousePosRef.current.y > 0 ? mousePosRef.current.y : rect.height / 2;
 
       setZoom((prevZoom) => {
-        const nextZoom = Math.min(2.0, prevZoom * 1.15);
+        const nextZoom = Math.min(2.5, prevZoom * 1.18);
         setPan((prevPan) => {
-          const canvasX = (centerX - prevPan.x) / prevZoom;
-          const canvasY = (centerY - prevPan.y) / prevZoom;
+          const canvasX = (anchorX - prevPan.x) / prevZoom;
+          const canvasY = (anchorY - prevPan.y) / prevZoom;
           return {
-            x: centerX - canvasX * nextZoom,
-            y: centerY - canvasY * nextZoom
+            x: anchorX - canvasX * nextZoom,
+            y: anchorY - canvasY * nextZoom
           };
         });
         return nextZoom;
@@ -1294,17 +1350,17 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, InfiniteCanvasProps>
   const zoomOut = () => {
     if (canvasRef.current) {
       const rect = canvasRef.current.getBoundingClientRect();
-      const centerX = rect.width / 2;
-      const centerY = rect.height / 2;
+      const anchorX = mousePosRef.current.isInside && mousePosRef.current.x > 0 ? mousePosRef.current.x : rect.width / 2;
+      const anchorY = mousePosRef.current.isInside && mousePosRef.current.y > 0 ? mousePosRef.current.y : rect.height / 2;
 
       setZoom((prevZoom) => {
-        const nextZoom = Math.max(0.2, prevZoom / 1.15);
+        const nextZoom = Math.max(0.2, prevZoom / 1.18);
         setPan((prevPan) => {
-          const canvasX = (centerX - prevPan.x) / prevZoom;
-          const canvasY = (centerY - prevPan.y) / prevZoom;
+          const canvasX = (anchorX - prevPan.x) / prevZoom;
+          const canvasY = (anchorY - prevPan.y) / prevZoom;
           return {
-            x: centerX - canvasX * nextZoom,
-            y: centerY - canvasY * nextZoom
+            x: anchorX - canvasX * nextZoom,
+            y: anchorY - canvasY * nextZoom
           };
         });
         return nextZoom;
@@ -1668,7 +1724,8 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, InfiniteCanvasProps>
       onMouseDown={handleMouseDown}
       onMouseMove={handleMouseMove}
       onMouseUp={handleMouseUp}
-      onMouseLeave={handleMouseUp}
+      onMouseEnter={() => { mousePosRef.current.isInside = true; }}
+      onMouseLeave={() => { mousePosRef.current.isInside = false; handleMouseUp(); }}
       className={`relative w-full h-full overflow-hidden select-none canvas-bg z-10 ${isSpacePressed ? "space-panning" : ""
         } ${isPanning ? "cursor-grabbing is-panning" : "cursor-grab"
         }`}
@@ -1691,7 +1748,7 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, InfiniteCanvasProps>
         className="absolute origin-top-left pointer-events-none"
         style={{
           transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
-          transition: isPanning ? "none" : "transform 0.3s cubic-bezier(0.2, 0.8, 0.2, 1)",
+          transition: (isPanning || isWheelActive) ? "none" : "transform 0.35s cubic-bezier(0.2, 0.8, 0.2, 1)",
         }}
       >
         {/* Render draggable tiles */}

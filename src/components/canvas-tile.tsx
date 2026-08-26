@@ -1539,7 +1539,14 @@ export function CanvasTile({
         </div>
 
         {/* Expanded Station selector bar (Demo Tracks + My Personalized Tracks) */}
-        <div className="h-24 flex-shrink-0 flex gap-2.5 overflow-x-auto scrollbar-none items-center pt-1">
+        <div
+          onWheel={(e) => {
+            if (e.deltaY !== 0 && !e.ctrlKey && !e.metaKey) {
+              e.currentTarget.scrollLeft += e.deltaY;
+            }
+          }}
+          className="h-24 flex-shrink-0 flex gap-2.5 overflow-x-auto scrollbar-none items-center pt-1"
+        >
           {/* Demo Tracks Available for Every User */}
           {PLAYLISTS.map((pl, idx) => {
             const isActive = !customActiveYtId && selectedPlaylistIdx === idx;
@@ -1596,7 +1603,7 @@ export function CanvasTile({
 
   return (
     <div
-      className={`absolute pointer-events-auto bg-card rounded-2xl border flex flex-col shadow-2xl transition-all theme-transition ${isFocused
+      className={`absolute pointer-events-auto bg-card rounded-2xl border flex flex-col shadow-2xl transition-all theme-transition canvas-tile ${isFocused
         ? "border-primary shadow-primary/10 ring-2 ring-primary/25"
         : "border-border hover:border-foreground/20"
         }`}

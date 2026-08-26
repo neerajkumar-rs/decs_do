@@ -38,7 +38,10 @@ export default function RootLayout({
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased theme-transition`}
       suppressHydrationWarning
     >
-      <body className="min-h-full flex flex-col bg-background text-foreground theme-transition">
+      <body
+        suppressHydrationWarning
+        className="min-h-full flex flex-col bg-background text-foreground theme-transition"
+      >
         <ThemeProvider>
           {children}
         </ThemeProvider>
