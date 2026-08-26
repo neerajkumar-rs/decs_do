@@ -6,6 +6,7 @@ import { CanvasTile } from "./canvas-tile";
 import { WorkspaceLoader } from "./workspace-loader";
 import { supabase } from "@/lib/supabase";
 import { calculateDuolingoStreak, formatLocalDate, FocusStats } from "@/lib/streak";
+import { playAlertSound, sendPomodoroNotification, AlertSoundType } from "@/lib/sound-notifications";
 
 export interface ActionItem {
   id: string;
@@ -560,6 +561,18 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, InfiniteCanvasProps>
             let nextMode: "focus" | "break" | "long-break";
             let nextCompletedCycles = prev.completedCycles ?? 0;
 
+            // Retrieve user alert sound and notification preferences
+            let alertSound: AlertSoundType = "bell";
+            let notifEnabled = true;
+            try {
+              const storedPomo = localStorage.getItem("decdo-pomo-settings");
+              if (storedPomo) {
+                const parsed = JSON.parse(storedPomo);
+                if (parsed.alertSound) alertSound = parsed.alertSound;
+                if (typeof parsed.notifEnabled === "boolean") notifEnabled = parsed.notifEnabled;
+              }
+            } catch (e) {}
+
             if (prev.mode === "focus") {
               nextCompletedCycles += 1;
               const intervalCount = prev.longBreakInterval ?? 4;
@@ -568,8 +581,20 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, InfiniteCanvasProps>
               } else {
                 nextMode = "break";
               }
+
+              // Play Focus Completion Sound & Notification
+              playAlertSound(alertSound, "Nice work, rest now.");
+              if (notifEnabled) {
+                sendPomodoroNotification("Focus Session Completed! 🍅", "Nice work, rest now.");
+              }
             } else {
               nextMode = "focus";
+
+              // Play Break Ended Sound & Notification
+              playAlertSound(alertSound, "Let's get to work!");
+              if (notifEnabled) {
+                sendPomodoroNotification("Break Ended! ⚡", "Let's get to work!");
+              }
             }
 
             let nextDuration = prev.focusDuration;
@@ -1712,6 +1737,25 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, InfiniteCanvasProps>
         isRunning: false,
       };
     });
+
+    if (!isDemo && userId) {
+      setTimeout(() => {
+        try {
+          const stored = localStorage.getItem("decdo-pomo-settings");
+          const settings = stored ? JSON.parse(stored) : {
+            focusDuration: focusMins * 60,
+            breakDuration: breakMins * 60,
+            longBreakDuration: longBreakMins * 60,
+            longBreakInterval,
+            autoStartBreaks,
+            autoStartFocus,
+          };
+          supabase.from("user_profiles").update({ pomo_settings: settings, updated_at: new Date().toISOString() }).eq("id", userId).then(({ error }) => {
+            if (error) console.error("Error syncing pomo settings:", error);
+          });
+        } catch (e) {}
+      }, 50);
+    }
   };
 
 

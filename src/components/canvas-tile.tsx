@@ -33,8 +33,16 @@ import {
   VolumeX,
   Music,
   Trash2,
-  Lock
+  Lock,
+  Bell
 } from "lucide-react";
+import {
+  playAlertSound,
+  sendPomodoroNotification,
+  requestBrowserNotificationPermission,
+  ALERT_SOUND_OPTIONS,
+  AlertSoundType
+} from "@/lib/sound-notifications";
 
 interface Track {
   title: string;
@@ -176,6 +184,9 @@ export function CanvasTile({
   const [autoStartBreaks, setAutoStartBreaks] = useState(false);
   const [autoStartFocus, setAutoStartFocus] = useState(false);
   const [animationType, setAnimationType] = useState<"ring" | "water" | "tree">("water");
+  const [alertSound, setAlertSound] = useState<AlertSoundType>("bell");
+  const [notifEnabled, setNotifEnabled] = useState(true);
+  const [notifPermission, setNotifPermission] = useState<NotificationPermission | "unsupported">("default" as any);
   const [showTaskDropdown, setShowTaskDropdown] = useState(false);
   const [todoView, setTodoView] = useState<"list" | "matrix">("list");
   const [isClassifying, setIsClassifying] = useState(false);
@@ -196,6 +207,21 @@ export function CanvasTile({
     const storedAnim = localStorage.getItem("decdo-pomo-animation");
     if (storedAnim === "ring" || storedAnim === "water" || storedAnim === "tree") {
       setAnimationType(storedAnim as any);
+    }
+
+    const storedPomo = localStorage.getItem("decdo-pomo-settings");
+    if (storedPomo) {
+      try {
+        const parsed = JSON.parse(storedPomo);
+        if (parsed.alertSound) setAlertSound(parsed.alertSound);
+        if (typeof parsed.notifEnabled === "boolean") setNotifEnabled(parsed.notifEnabled);
+      } catch (e) {}
+    }
+
+    if (typeof window !== "undefined" && "Notification" in window) {
+      setNotifPermission(Notification.permission);
+    } else {
+      setNotifPermission("unsupported");
     }
 
     const handleAnimChange = (e: Event) => {
@@ -584,6 +610,104 @@ export function CanvasTile({
               </div>
             </div>
 
+            {/* Sound Alerts & Desktop Notifications */}
+            <div className="space-y-2.5 bg-foreground/5 p-2.5 rounded-xl border border-border">
+              <span className="text-[9px] text-muted-foreground uppercase font-black tracking-wider block">Sound & Notifications</span>
+
+              {/* Alert Sound Preset Selection */}
+              <div className="space-y-1.5">
+                <div className="flex justify-between items-center">
+                  <span className="text-muted-foreground text-[11px] font-semibold">Alert Tone:</span>
+                  <button
+                    type="button"
+                    onClick={() => playAlertSound(alertSound, "Nice work, rest now.")}
+                    className="flex items-center gap-1 text-[10px] font-bold text-primary hover:underline cursor-pointer bg-primary/10 px-2 py-0.5 rounded-md transition-colors"
+                    title="Play Selected Sound"
+                  >
+                    <Volume2 size={11} />
+                    <span>Test Sound</span>
+                  </button>
+                </div>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {ALERT_SOUND_OPTIONS.map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => {
+                        setAlertSound(opt.id);
+                        playAlertSound(opt.id, "Nice work, rest now.");
+                      }}
+                      className={`flex items-center justify-between p-1.5 rounded-lg border text-left cursor-pointer transition-all ${
+                        alertSound === opt.id
+                          ? "bg-primary/20 border-primary text-primary font-bold shadow-sm"
+                          : "bg-foreground/5 border-border text-muted-foreground hover:text-foreground"
+                      }`}
+                    >
+                      <span className="text-[10px] truncate">{opt.name}</span>
+                      {alertSound === opt.id && <Check size={11} className="text-primary flex-shrink-0" />}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Browser Desktop Notifications */}
+              <div className="pt-2 border-t border-border/50 space-y-1.5">
+                <div className="flex justify-between items-center">
+                  <div className="flex items-center gap-1.5">
+                    <Bell size={12} className="text-primary" />
+                    <span className="text-muted-foreground text-[11px] font-semibold">Desktop Notifications:</span>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={notifEnabled}
+                    onChange={async (e) => {
+                      const enabled = e.target.checked;
+                      setNotifEnabled(enabled);
+                      if (enabled && typeof window !== "undefined" && "Notification" in window && Notification.permission !== "granted") {
+                        const perm = await requestBrowserNotificationPermission();
+                        setNotifPermission(perm);
+                      }
+                    }}
+                    className="accent-primary h-3.5 w-3.5 bg-foreground/10 border-border rounded cursor-pointer"
+                  />
+                </div>
+
+                {notifEnabled && (
+                  <div className="flex justify-between items-center bg-foreground/5 px-2 py-1.5 rounded-lg border border-border/60">
+                    <span className="text-[10px] text-muted-foreground">
+                      Status: <strong className={notifPermission === "granted" ? "text-emerald-500" : notifPermission === "denied" ? "text-red-400" : "text-amber-400"}>
+                        {notifPermission === "granted" ? "Active" : notifPermission === "denied" ? "Blocked in Browser" : "Permission Needed"}
+                      </strong>
+                    </span>
+                    {notifPermission === "default" && (
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          const perm = await requestBrowserNotificationPermission();
+                          setNotifPermission(perm);
+                        }}
+                        className="text-[9px] font-bold bg-primary text-primary-foreground px-2 py-0.5 rounded cursor-pointer hover:bg-primary/90"
+                      >
+                        Grant
+                      </button>
+                    )}
+                    {notifPermission === "granted" && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          sendPomodoroNotification("Focus Session Completed! 🍅", "Nice work, rest now.");
+                          playAlertSound(alertSound, "Nice work, rest now.");
+                        }}
+                        className="text-[9px] font-bold text-primary hover:underline cursor-pointer"
+                      >
+                        Send Test
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+            </div>
+
             {/* Animation Selector */}
             <div className="space-y-2 bg-foreground/5 p-2.5 rounded-xl border border-border">
               <span className="text-[9px] text-muted-foreground uppercase font-black tracking-wider block">Progress Visual Style</span>
@@ -618,6 +742,23 @@ export function CanvasTile({
                 autoStartBreaks,
                 autoStartFocus
               );
+              // Save preferences to local state and trigger sync
+              try {
+                const prev = localStorage.getItem("decdo-pomo-settings");
+                const parsed = prev ? JSON.parse(prev) : {};
+                const updated = {
+                  ...parsed,
+                  focusDuration: focusMins * 60,
+                  breakDuration: breakMins * 60,
+                  longBreakDuration: longBreakMins * 60,
+                  longBreakInterval,
+                  autoStartBreaks,
+                  autoStartFocus,
+                  alertSound,
+                  notifEnabled,
+                };
+                localStorage.setItem("decdo-pomo-settings", JSON.stringify(updated));
+              } catch (e) {}
               window.dispatchEvent(new Event("decdo-pomo-settings-changed"));
               setShowPomoSettings(false);
             }}
