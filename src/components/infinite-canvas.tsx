@@ -3,6 +3,7 @@
 import React, { useState, useRef, useEffect, useCallback, useImperativeHandle, forwardRef } from "react";
 import { ZoomIn, ZoomOut, Maximize2, Sparkles, HelpCircle, Move, Settings } from "lucide-react";
 import { CanvasTile } from "./canvas-tile";
+import { WorkspaceLoader } from "./workspace-loader";
 import { supabase } from "@/lib/supabase";
 import { calculateDuolingoStreak, formatLocalDate, FocusStats } from "@/lib/streak";
 
@@ -100,135 +101,158 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, {}>((props, ref) => 
   const [userId, setUserId] = useState<string | null>(null);
   const [isCloudStateLoaded, setIsCloudStateLoaded] = useState(false);
 
-  // References to keep track of the database values to prevent overwriting cloud state with local defaults during state transitions
+  // References to keep track of loaded state and prevent redundant DB calls or overwriting cloud data
+  const loadedUserIdRef = useRef<string | null>(null);
   const dbTasksRef = useRef<TodoTask[] | null>(null);
   const dbWidgetsRef = useRef<WidgetData[] | null>(null);
   const dbMessagesRef = useRef<Message[] | null>(null);
 
-  // Sync with Supabase Auth & load profile state on login
+  const messagesSyncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const tasksSyncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const widgetsSyncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // Load profile state from Supabase on login or initial session load
+  const loadCloudProfile = useCallback(async (user: any) => {
+    try {
+      const { data, error } = await supabase
+        .from("user_profiles")
+        .select("*")
+        .eq("id", user.id)
+        .maybeSingle();
+
+      if (error) {
+        console.error("Error loading user profile:", error.message || error.details || error.hint || error);
+      }
+
+      if (data) {
+        // 1. Sync tasks (accept empty array [] as valid task list)
+        if (Array.isArray(data.tasks)) {
+          dbTasksRef.current = data.tasks;
+          setTodoTasks(data.tasks);
+          localStorage.setItem("decdo-tasks", JSON.stringify(data.tasks));
+        } else {
+          const saved = localStorage.getItem("decdo-tasks");
+          if (saved) {
+            try {
+              const parsed = JSON.parse(saved);
+              dbTasksRef.current = parsed;
+              setTodoTasks(parsed);
+              await supabase.from("user_profiles").update({ tasks: parsed }).eq("id", user.id);
+            } catch (e) { }
+          } else {
+            const defaultTasks = [
+              { id: "task-1", text: "Create workspace layout", completed: true, urgent: true, important: true, pinned: true },
+              { id: "task-2", text: "Develop dynamic tiling flow", completed: false, urgent: true, important: true, pinned: true },
+              { id: "task-3", text: "Design interactive Agent Chats", completed: false, urgent: false, important: true, pinned: false },
+              { id: "task-4", text: "Submit quarterly report ASAP", completed: false, urgent: true, important: false, pinned: false },
+              { id: "task-5", text: "Read productivity articles", completed: false, urgent: false, important: false, pinned: false }
+            ];
+            dbTasksRef.current = defaultTasks;
+            setTodoTasks(defaultTasks);
+            await supabase.from("user_profiles").update({ tasks: defaultTasks }).eq("id", user.id);
+          }
+        }
+
+        // 2. Sync widgets
+        if (Array.isArray(data.widgets) && data.widgets.length > 0) {
+          dbWidgetsRef.current = data.widgets;
+          setWidgets(data.widgets);
+        } else {
+          dbWidgetsRef.current = widgets;
+          await supabase.from("user_profiles").update({ widgets }).eq("id", user.id);
+        }
+
+        // 3. Sync focus stats & recalculate Duolingo streak
+        let focusStatsObj: FocusStats = { streak: 0, lastActiveDate: "", dailyMinutes: {} };
+        if (data.focus_stats) {
+          focusStatsObj = data.focus_stats;
+        } else {
+          const localStats = localStorage.getItem("decdo-focus-stats");
+          if (localStats) {
+            try { focusStatsObj = JSON.parse(localStats); } catch (e) { }
+          }
+        }
+        const computed = calculateDuolingoStreak(focusStatsObj.dailyMinutes || {});
+        focusStatsObj.streak = computed.streak;
+        focusStatsObj.lastActiveDate = computed.lastActiveDate;
+
+        localStorage.setItem("decdo-focus-stats", JSON.stringify(focusStatsObj));
+        window.dispatchEvent(new Event("decdo-stats-updated"));
+        await supabase.from("user_profiles").update({ focus_stats: focusStatsObj }).eq("id", user.id);
+
+        // 4. Sync Pomodoro/Focus settings
+        if (data.pomo_settings) {
+          localStorage.setItem("decdo-pomo-settings", JSON.stringify(data.pomo_settings));
+          if (data.pomo_settings.animationType) {
+            localStorage.setItem("decdo-pomo-animation", data.pomo_settings.animationType);
+            window.dispatchEvent(new CustomEvent("decdo-pomo-animation-change", { detail: data.pomo_settings.animationType }));
+          }
+          setPomoState((prev) => ({
+            ...prev,
+            focusDuration: data.pomo_settings.focusDuration ?? 25 * 60,
+            breakDuration: data.pomo_settings.breakDuration ?? 5 * 60,
+            longBreakDuration: data.pomo_settings.longBreakDuration ?? 15 * 60,
+            longBreakInterval: data.pomo_settings.longBreakInterval ?? 4,
+            autoStartBreaks: data.pomo_settings.autoStartBreaks ?? false,
+            autoStartFocus: data.pomo_settings.autoStartFocus ?? false,
+            timeRemaining: prev.mode === "focus" ? (data.pomo_settings.focusDuration ?? 25 * 60) : prev.timeRemaining,
+            totalDuration: prev.mode === "focus" ? (data.pomo_settings.focusDuration ?? 25 * 60) : prev.totalDuration,
+          }));
+        }
+
+        // 5. Sync Media settings & custom saved links
+        if (data.media_settings) {
+          localStorage.setItem("decdo-media-settings", JSON.stringify(data.media_settings));
+          window.dispatchEvent(new Event("decdo-media-settings-reloaded"));
+        }
+        if ((data as any)?.saved_media_links) {
+          localStorage.setItem("decdo-custom-media-links", JSON.stringify((data as any).saved_media_links));
+          window.dispatchEvent(new Event("decdo-media-settings-reloaded"));
+        }
+
+        // 6. Sync Todo view settings
+        if (data.todo_settings) {
+          localStorage.setItem("decdo-todo-settings", JSON.stringify(data.todo_settings));
+          window.dispatchEvent(new Event("decdo-todo-settings-reloaded"));
+        }
+
+        // 7. Sync chat history
+        if (Array.isArray(data.chat_messages) && data.chat_messages.length > 0) {
+          dbMessagesRef.current = data.chat_messages;
+          setMessages(data.chat_messages);
+        }
+      }
+    } catch (err) {
+      console.error("Error in loadCloudProfile:", err);
+    } finally {
+      setIsCloudStateLoaded(true);
+      loadedUserIdRef.current = user.id;
+    }
+  }, []);
+
+  // Handle auth state changes and initial session load
   useEffect(() => {
     const { data: { subscription } } = supabase.auth.onAuthStateChange(async (_event, session) => {
       const user = session?.user ?? null;
       setUserId(user?.id ?? null);
-      if (user) {
-        // Fetch profile tasks, widgets, focus stats, and tool settings
-        const { data } = await supabase
-          .from("user_profiles")
-          .select("tasks, widgets, focus_stats, pomo_settings, media_settings, todo_settings, chat_messages, saved_media_links")
-          .eq("id", user.id)
-          .single();
 
-        if (data) {
-          // Sync tasks
-          if (Array.isArray(data.tasks) && data.tasks.length > 0) {
-            dbTasksRef.current = data.tasks;
-            setTodoTasks(data.tasks);
-          } else {
-            const saved = localStorage.getItem("decdo-tasks");
-            if (saved) {
-              try { 
-                const parsed = JSON.parse(saved);
-                dbTasksRef.current = parsed;
-                setTodoTasks(parsed);
-                await supabase.from("user_profiles").update({ tasks: parsed }).eq("id", user.id);
-              } catch (e) {}
-            } else {
-              const defaultTasks = [
-                { id: "task-1", text: "Create workspace layout", completed: true, urgent: true, important: true, pinned: true },
-                { id: "task-2", text: "Develop dynamic tiling flow", completed: false, urgent: true, important: true, pinned: true },
-                { id: "task-3", text: "Design interactive Agent Chats", completed: false, urgent: false, important: true, pinned: false },
-                { id: "task-4", text: "Submit quarterly report ASAP", completed: false, urgent: true, important: false, pinned: false },
-                { id: "task-5", text: "Read productivity articles", completed: false, urgent: false, important: false, pinned: false }
-              ];
-              dbTasksRef.current = defaultTasks;
-              setTodoTasks(defaultTasks);
-              await supabase.from("user_profiles").update({ tasks: defaultTasks }).eq("id", user.id);
-            }
-          }
-
-          // Sync widgets
-          if (Array.isArray(data.widgets) && data.widgets.length > 0) {
-            dbWidgetsRef.current = data.widgets;
-            setWidgets(data.widgets);
-          } else {
-            // Persist the default widgets immediately to Supabase
-            dbWidgetsRef.current = widgets;
-            await supabase.from("user_profiles").update({ widgets }).eq("id", user.id);
-          }
-
-          // Sync focus stats & recalculate Duolingo streak dynamically
-          let focusStatsObj: FocusStats = { streak: 0, lastActiveDate: "", dailyMinutes: {} };
-          if (data.focus_stats) {
-            focusStatsObj = data.focus_stats;
-          } else {
-            const localStats = localStorage.getItem("decdo-focus-stats");
-            if (localStats) {
-              try { focusStatsObj = JSON.parse(localStats); } catch (e) {}
-            }
-          }
-          // Compute accurate Duolingo streak
-          const computed = calculateDuolingoStreak(focusStatsObj.dailyMinutes || {});
-          focusStatsObj.streak = computed.streak;
-          focusStatsObj.lastActiveDate = computed.lastActiveDate;
-
-          localStorage.setItem("decdo-focus-stats", JSON.stringify(focusStatsObj));
-          window.dispatchEvent(new Event("decdo-stats-updated"));
-          
-          await supabase.from("user_profiles").update({ focus_stats: focusStatsObj }).eq("id", user.id);
-
-          // Sync Pomodoro/Focus settings
-          if (data.pomo_settings) {
-            localStorage.setItem("decdo-pomo-settings", JSON.stringify(data.pomo_settings));
-            if (data.pomo_settings.animationType) {
-              localStorage.setItem("decdo-pomo-animation", data.pomo_settings.animationType);
-              window.dispatchEvent(new CustomEvent("decdo-pomo-animation-change", { detail: data.pomo_settings.animationType }));
-            }
-            setPomoState((prev) => ({
-              ...prev,
-              focusDuration: data.pomo_settings.focusDuration ?? 25 * 60,
-              breakDuration: data.pomo_settings.breakDuration ?? 5 * 60,
-              longBreakDuration: data.pomo_settings.longBreakDuration ?? 15 * 60,
-              longBreakInterval: data.pomo_settings.longBreakInterval ?? 4,
-              autoStartBreaks: data.pomo_settings.autoStartBreaks ?? false,
-              autoStartFocus: data.pomo_settings.autoStartFocus ?? false,
-              timeRemaining: prev.mode === "focus" ? (data.pomo_settings.focusDuration ?? 25 * 60) : prev.timeRemaining,
-              totalDuration: prev.mode === "focus" ? (data.pomo_settings.focusDuration ?? 25 * 60) : prev.totalDuration,
-            }));
-          }
-
-          // Sync Media settings & custom saved links
-          if (data.media_settings) {
-            localStorage.setItem("decdo-media-settings", JSON.stringify(data.media_settings));
-            window.dispatchEvent(new Event("decdo-media-settings-reloaded"));
-          }
-          if ((data as any)?.saved_media_links) {
-            localStorage.setItem("decdo-custom-media-links", JSON.stringify((data as any).saved_media_links));
-          }
-
-          // Sync Todo view settings
-          if (data.todo_settings) {
-            localStorage.setItem("decdo-todo-settings", JSON.stringify(data.todo_settings));
-            window.dispatchEvent(new Event("decdo-todo-settings-reloaded"));
-          }
-
-          // Sync chat history
-          if (Array.isArray(data.chat_messages) && data.chat_messages.length > 0) {
-            dbMessagesRef.current = data.chat_messages;
-            setMessages(data.chat_messages);
-          }
-        }
-        setIsCloudStateLoaded(true);
-      } else {
+      if (!user) {
         setIsCloudStateLoaded(false);
-        // Reset refs on logout
+        loadedUserIdRef.current = null;
         dbTasksRef.current = null;
         dbWidgetsRef.current = null;
         dbMessagesRef.current = null;
+        return;
+      }
+
+      // Load cloud profile whenever a user session is active and not yet loaded for this user
+      if (user && loadedUserIdRef.current !== user.id) {
+        await loadCloudProfile(user);
       }
     });
 
     return () => subscription.unsubscribe();
-  }, []);
+  }, [loadCloudProfile]);
 
   // Listen to Pomo, Media, and Todo settings change events to push to Supabase
   useEffect(() => {
@@ -246,7 +270,7 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, {}>((props, ref) => 
             .then(({ error }) => {
               if (error) console.error("Error saving pomo settings:", error);
             });
-        } catch (e) {}
+        } catch (e) { }
       }
     };
 
@@ -262,7 +286,7 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, {}>((props, ref) => 
             .then(({ error }) => {
               if (error) console.error("Error saving media settings:", error);
             });
-        } catch (e) {}
+        } catch (e) { }
       }
     };
 
@@ -278,7 +302,7 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, {}>((props, ref) => 
             .then(({ error }) => {
               if (error) console.error("Error saving todo settings:", error);
             });
-        } catch (e) {}
+        } catch (e) { }
       }
     };
 
@@ -335,80 +359,108 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, {}>((props, ref) => 
         }
       }
     };
-    const handleSaveCustomMediaLinks = async (e: Event) => {
-      const links = (e as CustomEvent).detail;
-      localStorage.setItem("decdo-custom-media-links", JSON.stringify(links));
-      if (userId) {
-        try {
-          await supabase
-            .from("user_profiles")
-            .update({ saved_media_links: links, updated_at: new Date().toISOString() })
-            .eq("id", userId);
-        } catch (err) {
-          console.error("Error syncing custom media links:", err);
-        }
-      }
-    };
     window.addEventListener("decdo-clear-chat-history", handleClearEvent);
     window.addEventListener("decdo-reset-focus-streak", handleResetStreak);
-    window.addEventListener("decdo-save-custom-media-links", handleSaveCustomMediaLinks);
     return () => {
       window.removeEventListener("decdo-clear-chat-history", handleClearEvent);
       window.removeEventListener("decdo-reset-focus-streak", handleResetStreak);
-      window.removeEventListener("decdo-save-custom-media-links", handleSaveCustomMediaLinks);
     };
   }, [handleClearChatHistory, userId]);
 
-  // Sync chat messages to Supabase
+  // Sync custom media links to DB — registered independently of isCloudStateLoaded
+  useEffect(() => {
+    if (!userId) return;
+    const handleSaveCustomMediaLinks = async (e: Event) => {
+      const links = (e as CustomEvent).detail;
+      localStorage.setItem("decdo-custom-media-links", JSON.stringify(links));
+      try {
+        await supabase
+          .from("user_profiles")
+          .update({ saved_media_links: links, updated_at: new Date().toISOString() })
+          .eq("id", userId);
+      } catch (err) {
+        console.error("Error syncing custom media links:", err);
+      }
+    };
+    window.addEventListener("decdo-save-custom-media-links", handleSaveCustomMediaLinks);
+    return () => window.removeEventListener("decdo-save-custom-media-links", handleSaveCustomMediaLinks);
+  }, [userId]);
+
+  // Debounced Sync for chat messages to Supabase (waits until AI completes typing)
   useEffect(() => {
     if (!userId || !isCloudStateLoaded) return;
-    if (messages.length <= 1 && messages[0]?.id === "msg-initial") return; // skip initial message sync
     if (dbMessagesRef.current === messages) return;
-    dbMessagesRef.current = messages;
 
-    supabase
-      .from("user_profiles")
-      .update({ chat_messages: messages, updated_at: new Date().toISOString() })
-      .eq("id", userId)
-      .then(({ error }) => {
-        if (error) console.error("Error syncing chat messages:", error);
-      });
+    // Do not sync while any message is currently typing (streaming characters)
+    const isAnyMessageTyping = messages.some(m => m.isTyping);
+    if (isAnyMessageTyping) return;
+
+    if (messagesSyncTimerRef.current) clearTimeout(messagesSyncTimerRef.current);
+
+    messagesSyncTimerRef.current = setTimeout(() => {
+      dbMessagesRef.current = messages;
+      supabase
+        .from("user_profiles")
+        .update({ chat_messages: messages, updated_at: new Date().toISOString() })
+        .eq("id", userId)
+        .then(({ error }) => {
+          if (error) console.error("Error syncing chat messages:", error);
+        });
+    }, 600);
+
+    return () => {
+      if (messagesSyncTimerRef.current) clearTimeout(messagesSyncTimerRef.current);
+    };
   }, [messages, userId, isCloudStateLoaded]);
 
-  // Sync tasks to Supabase
+  // Debounced Sync for tasks to Supabase & localStorage
   useEffect(() => {
     if (!userId || !isCloudStateLoaded) return;
-    // Skip if state was set by database pull to prevent overwriting cloud data
     if (dbTasksRef.current === todoTasks) return;
-    dbTasksRef.current = todoTasks;
 
     localStorage.setItem("decdo-tasks", JSON.stringify(todoTasks));
     window.dispatchEvent(new Event("decdo-stats-updated"));
 
-    supabase
-      .from("user_profiles")
-      .update({ tasks: todoTasks, updated_at: new Date().toISOString() })
-      .eq("id", userId)
-      .then(({ error }) => {
-        if (error) console.error("Error syncing tasks:", error);
-      });
+    if (tasksSyncTimerRef.current) clearTimeout(tasksSyncTimerRef.current);
+
+    tasksSyncTimerRef.current = setTimeout(() => {
+      dbTasksRef.current = todoTasks;
+      supabase
+        .from("user_profiles")
+        .update({ tasks: todoTasks, updated_at: new Date().toISOString() })
+        .eq("id", userId)
+        .then(({ error }) => {
+          if (error) console.error("Error syncing tasks:", error);
+        });
+    }, 400);
+
+    return () => {
+      if (tasksSyncTimerRef.current) clearTimeout(tasksSyncTimerRef.current);
+    };
   }, [todoTasks, userId, isCloudStateLoaded]);
 
-  // Sync widgets positions to Supabase
+  // Debounced Sync for widgets positions to Supabase
   useEffect(() => {
     if (!userId || !isCloudStateLoaded) return;
     if (widgets.length === 0) return;
-    // Skip if state was set by database pull to prevent overwriting cloud data
     if (dbWidgetsRef.current === widgets) return;
-    dbWidgetsRef.current = widgets;
 
-    supabase
-      .from("user_profiles")
-      .update({ widgets, updated_at: new Date().toISOString() })
-      .eq("id", userId)
-      .then(({ error }) => {
-        if (error) console.error("Error syncing widgets:", error);
-      });
+    if (widgetsSyncTimerRef.current) clearTimeout(widgetsSyncTimerRef.current);
+
+    widgetsSyncTimerRef.current = setTimeout(() => {
+      dbWidgetsRef.current = widgets;
+      supabase
+        .from("user_profiles")
+        .update({ widgets, updated_at: new Date().toISOString() })
+        .eq("id", userId)
+        .then(({ error }) => {
+          if (error) console.error("Error syncing widgets:", error);
+        });
+    }, 500);
+
+    return () => {
+      if (widgetsSyncTimerRef.current) clearTimeout(widgetsSyncTimerRef.current);
+    };
   }, [widgets, userId, isCloudStateLoaded]);
 
   const [pomoState, setPomoState] = useState<PomodoroState>({
@@ -430,10 +482,10 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, {}>((props, ref) => 
   useEffect(() => {
     if (pomoState.completedCycles > 0) {
       const focusMins = Math.round(pomoState.focusDuration / 60) || 25;
-      
+
       const statsStr = localStorage.getItem("decdo-focus-stats");
       let stats: FocusStats = { streak: 0, lastActiveDate: "", dailyMinutes: {} };
-      
+
       if (statsStr) {
         try {
           stats = JSON.parse(statsStr);
@@ -441,11 +493,11 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, {}>((props, ref) => 
           console.error(e);
         }
       }
-      
+
       const currentDateStr = formatLocalDate(new Date());
       stats.dailyMinutes = stats.dailyMinutes || {};
       stats.dailyMinutes[currentDateStr] = (stats.dailyMinutes[currentDateStr] || 0) + focusMins;
-      
+
       // Calculate Duolingo streak dynamically based on daily minutes history
       const computed = calculateDuolingoStreak(stats.dailyMinutes);
       stats.streak = computed.streak;
@@ -487,7 +539,7 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, {}>((props, ref) => 
           if (prev.timeRemaining <= 1) {
             let nextMode: "focus" | "break" | "long-break";
             let nextCompletedCycles = prev.completedCycles ?? 0;
-            
+
             if (prev.mode === "focus") {
               nextCompletedCycles += 1;
               const intervalCount = prev.longBreakInterval ?? 4;
@@ -499,16 +551,16 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, {}>((props, ref) => 
             } else {
               nextMode = "focus";
             }
-            
+
             let nextDuration = prev.focusDuration;
             if (nextMode === "break") {
               nextDuration = prev.breakDuration;
             } else if (nextMode === "long-break") {
               nextDuration = prev.longBreakDuration ?? 15 * 60;
             }
-            
+
             const nextIsRunning = nextMode === "focus" ? prev.autoStartFocus : prev.autoStartBreaks;
-            
+
             return {
               ...prev,
               timeRemaining: nextDuration,
@@ -554,7 +606,7 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, {}>((props, ref) => 
 
     for (let i = 0; i < actions.length; i++) {
       const action = actions[i];
-      
+
       // Delay for smooth transition
       await new Promise((resolve) => setTimeout(resolve, 800));
 
@@ -574,7 +626,7 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, {}>((props, ref) => 
             setWidgets((prev) => {
               if (prev.some((w) => w.type === action.widgetType)) return prev;
               const newId = action.widgetType === "pomodoro" ? "pomo-1" : "todo-1";
-              
+
               // Find first empty slot in 2x2 grid
               const occupied = new Set(prev.map(w => `${w.gridCol},${w.gridRow}`));
               let gridCol = 1;
@@ -603,7 +655,7 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, {}>((props, ref) => 
                 }
               ];
             });
-            
+
             // Focus it after creation
             setTimeout(() => {
               const widgetId = action.widgetType === "pomodoro" ? "pomo-1" : "todo-1";
@@ -646,9 +698,9 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, {}>((props, ref) => 
               const textLower = taskText.toLowerCase();
               const urgent = textLower.includes("asap") || textLower.includes("urgent") || textLower.includes("today") || textLower.includes("now") || textLower.includes("fast");
               const important = textLower.includes("important") || textLower.includes("critical") || textLower.includes("priority") || textLower.includes("key") || textLower.includes("exam") || textLower.includes("work");
-              const newTask: TodoTask = { 
-                id: `task-${Date.now()}`, 
-                text: taskText, 
+              const newTask: TodoTask = {
+                id: `task-${Date.now()}`,
+                text: taskText,
                 completed: false,
                 urgent,
                 important,
@@ -726,15 +778,15 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, {}>((props, ref) => 
               const widgetType = action.widgetType;
               const targetCol = action.gridCol || 1;
               const targetRow = action.gridRow || 1;
-              
+
               setWidgets((prev) => {
                 const target = prev.find(w => w.type === widgetType);
                 if (!target) return prev;
-                
+
                 const oldCol = target.gridCol;
                 const oldRow = target.gridRow;
                 const occupant = prev.find(w => w.type !== widgetType && w.gridCol === targetCol && w.gridRow === targetRow);
-                
+
                 if (occupant) {
                   return prev.map(w => {
                     if (w.type === widgetType) return { ...w, gridCol: targetCol, gridRow: targetRow };
@@ -833,7 +885,7 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, {}>((props, ref) => 
       text: messageText,
       timestamp: new Date(),
     };
-    
+
     // Add user message to state
     setMessages((prev) => [...prev, userMsg]);
     focusWidget("agent-chat-1");
@@ -852,7 +904,7 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, {}>((props, ref) => 
     // Extract history directly rather than inside setMessages updater to prevent StrictMode double-triggers
     setMessages((prev) => {
       const recentMessages = prev.filter(m => m.id !== aiMsgId).slice(-15);
-      
+
       supabase.auth.getSession().then(({ data: { session } }) => {
         fetch("/api/chat", {
           method: "POST",
@@ -873,52 +925,52 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, {}>((props, ref) => 
             }
           })
         })
-        .then(async (res) => {
-          const data = await res.json();
-          if (!res.ok) {
-            throw new Error(data.error || "Failed to query Gemini API");
-          }
-
-          const aiResponseText = data.reply || "Done!";
-          const actions = data.actions || [];
-          const modelUsed = data.modelUsed || "gemini-2.5-flash";
-
-          if (typingIntervalRef.current) {
-            clearInterval(typingIntervalRef.current);
-          }
-
-          let currentText = "";
-          const charArray = aiResponseText.split("");
-          let charIndex = 0;
-
-          typingIntervalRef.current = setInterval(() => {
-            if (charIndex < charArray.length) {
-              currentText += charArray[charIndex];
-              setMessages((innerPrev) => innerPrev.map(m => m.id === aiMsgId ? { ...m, text: currentText, modelUsed } : m));
-              charIndex++;
-            } else {
-              if (typingIntervalRef.current) {
-                clearInterval(typingIntervalRef.current);
-                typingIntervalRef.current = null;
-              }
-              setMessages((innerPrev) => innerPrev.map(m => m.id === aiMsgId ? { ...m, isTyping: false, modelUsed } : m));
-
-              // Run action list sequentially under the hood
-              if (actions.length > 0) {
-                executeActions(actions);
-              }
+          .then(async (res) => {
+            const data = await res.json();
+            if (!res.ok) {
+              throw new Error(data.error || "Failed to query Gemini API");
             }
-          }, 20);
-        })
-        .catch((err) => {
-          console.error(err);
-          const errMsg = err.message || "An error occurred while connecting to the Gemini AI Brain.";
-          setMessages((innerPrev) => innerPrev.map(m => m.id === aiMsgId ? { 
-            ...m, 
-            text: `Error: ${errMsg}`, 
-            isTyping: false 
-          } : m));
-        });
+
+            const aiResponseText = data.reply || "Done!";
+            const actions = data.actions || [];
+            const modelUsed = data.modelUsed || "gemini-2.5-flash";
+
+            if (typingIntervalRef.current) {
+              clearInterval(typingIntervalRef.current);
+            }
+
+            let currentText = "";
+            const charArray = aiResponseText.split("");
+            let charIndex = 0;
+
+            typingIntervalRef.current = setInterval(() => {
+              if (charIndex < charArray.length) {
+                currentText += charArray[charIndex];
+                setMessages((innerPrev) => innerPrev.map(m => m.id === aiMsgId ? { ...m, text: currentText, modelUsed } : m));
+                charIndex++;
+              } else {
+                if (typingIntervalRef.current) {
+                  clearInterval(typingIntervalRef.current);
+                  typingIntervalRef.current = null;
+                }
+                setMessages((innerPrev) => innerPrev.map(m => m.id === aiMsgId ? { ...m, isTyping: false, modelUsed } : m));
+
+                // Run action list sequentially under the hood
+                if (actions.length > 0) {
+                  executeActions(actions);
+                }
+              }
+            }, 20);
+          })
+          .catch((err) => {
+            console.error(err);
+            const errMsg = err.message || "An error occurred while connecting to the Gemini AI Brain.";
+            setMessages((innerPrev) => innerPrev.map(m => m.id === aiMsgId ? {
+              ...m,
+              text: `Error: ${errMsg}`,
+              isTyping: false
+            } : m));
+          });
       });
 
       return prev;
@@ -952,10 +1004,10 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, {}>((props, ref) => 
       const style = window.getComputedStyle(el);
       const overflowY = style.overflowY;
       const overflowX = style.overflowX;
-      
+
       const hasScrollY = (overflowY === "auto" || overflowY === "scroll") && el.scrollHeight > el.clientHeight;
       const hasScrollX = (overflowX === "auto" || overflowX === "scroll") && el.scrollWidth > el.clientWidth;
-      
+
       if (hasScrollY || hasScrollX) {
         return el;
       }
@@ -971,21 +1023,21 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, {}>((props, ref) => 
         setZoom((prevZoom) => {
           const zoomFactor = Math.exp(-e.deltaY * damping);
           const nextZoom = Math.min(2.0, Math.max(0.2, prevZoom * zoomFactor));
-            
+
           setPan((prevPan) => {
             const rect = canvas.getBoundingClientRect();
             const mouseX = e.clientX - rect.left;
             const mouseY = e.clientY - rect.top;
-            
+
             const canvasX = (mouseX - prevPan.x) / prevZoom;
             const canvasY = (mouseY - prevPan.y) / prevZoom;
-            
+
             return {
               x: mouseX - canvasX * nextZoom,
               y: mouseY - canvasY * nextZoom
             };
           });
-          
+
           return nextZoom;
         });
         return;
@@ -1057,7 +1109,7 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, {}>((props, ref) => 
       } else if (e.touches.length === 1) {
         const target = e.target as HTMLElement;
         const scrollable = findScrollableParent(target);
-        
+
         // If Spacebar is pressed, force touch to pan the canvas and ignore widget scroll
         if (spacePressedRef.current) {
           e.preventDefault();
@@ -1179,7 +1231,7 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, {}>((props, ref) => 
       setIsPanning(true);
       startDragOffset.current = { x: e.clientX, y: e.clientY };
       startPan.current = { ...pan };
-      
+
       if (isSpace) {
         e.preventDefault();
         e.stopPropagation();
@@ -1206,7 +1258,7 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, {}>((props, ref) => 
       const rect = canvasRef.current.getBoundingClientRect();
       const centerX = rect.width / 2;
       const centerY = rect.height / 2;
-      
+
       setZoom((prevZoom) => {
         const nextZoom = Math.min(2.0, prevZoom * 1.15);
         setPan((prevPan) => {
@@ -1227,7 +1279,7 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, {}>((props, ref) => 
       const rect = canvasRef.current.getBoundingClientRect();
       const centerX = rect.width / 2;
       const centerY = rect.height / 2;
-      
+
       setZoom((prevZoom) => {
         const nextZoom = Math.max(0.2, prevZoom / 1.15);
         setPan((prevPan) => {
@@ -1281,7 +1333,7 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, {}>((props, ref) => 
 
     const zoomX = viewportW / contentW;
     const zoomY = viewportH / contentH;
-    
+
     const fitZoom = Math.min(1.0, Math.max(0.2, Math.min(zoomX, zoomY)));
 
     const contentCX = minX + (maxX - minX) / 2;
@@ -1374,10 +1426,10 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, {}>((props, ref) => 
 
       // Check distance to center of each of the 4 grid slots
       const slots = [
-        { col: 1, row: 1, cx: colX[1] + colWidths[1]/2, cy: rowY[1] + rowHeights[1]/2 },
-        { col: 2, row: 1, cx: colX[2] + colWidths[2]/2, cy: rowY[1] + rowHeights[1]/2 },
-        { col: 1, row: 2, cx: colX[1] + colWidths[1]/2, cy: rowY[2] + rowHeights[2]/2 },
-        { col: 2, row: 2, cx: colX[2] + colWidths[2]/2, cy: rowY[2] + rowHeights[2]/2 },
+        { col: 1, row: 1, cx: colX[1] + colWidths[1] / 2, cy: rowY[1] + rowHeights[1] / 2 },
+        { col: 2, row: 1, cx: colX[2] + colWidths[2] / 2, cy: rowY[1] + rowHeights[1] / 2 },
+        { col: 1, row: 2, cx: colX[1] + colWidths[1] / 2, cy: rowY[2] + rowHeights[2] / 2 },
+        { col: 2, row: 2, cx: colX[2] + colWidths[2] / 2, cy: rowY[2] + rowHeights[2] / 2 },
       ];
 
       let bestSlot = slots[0];
@@ -1557,14 +1609,14 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, {}>((props, ref) => 
       const focusDuration = focusMins * 60;
       const breakDuration = breakMins * 60;
       const longBreakDuration = longBreakMins * 60;
-      
+
       let nextDuration = focusDuration;
       if (prev.mode === "break") {
         nextDuration = breakDuration;
       } else if (prev.mode === "long-break") {
         nextDuration = longBreakDuration;
       }
-      
+
       return {
         ...prev,
         focusDuration,
@@ -1585,21 +1637,19 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, {}>((props, ref) => 
   const { colX, rowY, colWidths, rowHeights } = getGridOffsets(widgets);
 
   return (
-    <div 
+    <div
       ref={canvasRef}
       onMouseDown={handleMouseDown}
       onMouseMove={handleMouseMove}
       onMouseUp={handleMouseUp}
       onMouseLeave={handleMouseUp}
-      className={`relative w-full h-full overflow-hidden select-none canvas-bg z-10 ${
-        isSpacePressed ? "space-panning" : ""
-      } ${
-        isPanning ? "cursor-grabbing is-panning" : "cursor-grab"
-      }`}
+      className={`relative w-full h-full overflow-hidden select-none canvas-bg z-10 ${isSpacePressed ? "space-panning" : ""
+        } ${isPanning ? "cursor-grabbing is-panning" : "cursor-grab"
+        }`}
       style={{ touchAction: "none" }}
     >
       {/* Dynamic Dotted Paper Grid Background */}
-      <div 
+      <div
         className="absolute inset-0 pointer-events-none canvas-bg"
         style={{
           backgroundImage: "radial-gradient(var(--border) 1.5px, transparent 1.5px)",
@@ -1610,7 +1660,7 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, {}>((props, ref) => 
       />
 
       {/* Viewport scale and translate wrapper */}
-      <div 
+      <div
         className="absolute origin-top-left pointer-events-none"
         style={{
           transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
@@ -1644,9 +1694,9 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, {}>((props, ref) => 
                 const textLower = text.toLowerCase();
                 const urgent = textLower.includes("asap") || textLower.includes("urgent") || textLower.includes("today") || textLower.includes("now") || textLower.includes("fast");
                 const important = textLower.includes("important") || textLower.includes("critical") || textLower.includes("priority") || textLower.includes("key") || textLower.includes("exam") || textLower.includes("work");
-                const newTask: TodoTask = { 
-                  id: `task-${Date.now()}`, 
-                  text, 
+                const newTask: TodoTask = {
+                  id: `task-${Date.now()}`,
+                  text,
                   completed: false,
                   urgent,
                   important,
@@ -1692,26 +1742,19 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, {}>((props, ref) => 
         })}
       </div>
 
-      {/* Floating Canvas UI controls */}
-      <div className="absolute top-6 left-6 flex items-center gap-3 bg-card/85 backdrop-blur-md px-4 py-2.5 rounded-2xl border border-white/10 shadow-lg text-white pointer-events-auto z-40">
-        <button
-          onClick={() => window.dispatchEvent(new Event("decdo-toggle-settings-drawer"))}
-          className="flex items-center gap-1.5 border-r border-white/10 pr-3 hover:text-primary transition-colors cursor-pointer group"
-          title="Toggle Control Center / Settings"
-        >
-          <Settings size={14} className="text-primary group-hover:rotate-45 transition-transform" />
-          <span className="text-xs font-bold uppercase tracking-wider text-white/70 group-hover:text-white">Settings</span>
-        </button>
+      {/* Floating Canvas Status Indicator (Cleaned up redundant Settings button) */}
+      <div className="absolute top-6 left-6 flex items-center gap-2.5 bg-card/90 backdrop-blur-md px-3.5 py-2 rounded-2xl border border-border shadow-lg text-foreground pointer-events-auto z-40">
+        <div className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" title="Workspace Active" />
         <div className="flex items-center gap-2 text-xs">
-          <span>Zoom: <strong className="text-primary">{Math.round(zoom * 100)}%</strong></span>
-          <span className="text-white/20">|</span>
-          <span>Pan: <strong className="text-white/70">{Math.round(pan.x)}, {Math.round(pan.y)}</strong></span>
+          <span className="font-medium text-muted-foreground">Zoom: <strong className="text-primary font-bold">{Math.round(zoom * 100)}%</strong></span>
+          <span className="text-muted-foreground/30">|</span>
+          <span className="font-medium text-muted-foreground">Pan: <strong className="text-foreground font-semibold">{Math.round(pan.x)}, {Math.round(pan.y)}</strong></span>
         </div>
       </div>
 
       {/* Floating Action Box (Simulates AI Focus Hooks) */}
-      <div className="absolute top-6 right-6 flex items-center gap-2 bg-card/85 backdrop-blur-md px-3 py-2 rounded-2xl border border-white/10 shadow-lg pointer-events-auto z-40">
-        <div className="flex items-center gap-1.5 text-xs text-white/60 mr-2 pl-1">
+      <div className="absolute top-6 right-6 flex items-center gap-2 bg-card/90 backdrop-blur-md px-3 py-2 rounded-2xl border border-border shadow-lg pointer-events-auto z-40">
+        <div className="flex items-center gap-1.5 text-xs text-muted-foreground mr-2 pl-1">
           <Sparkles size={12} className="text-primary animate-pulse" />
           <span>AI Focus:</span>
         </div>
@@ -1719,48 +1762,39 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, {}>((props, ref) => 
           <button
             key={w.id}
             onClick={() => focusWidget(w.id)}
-            className={`px-2.5 py-1 text-[11px] rounded-lg border font-semibold cursor-pointer transition-all hover:scale-105 ${
-              w.isFocused 
-                ? "bg-primary text-primary-foreground border-primary" 
-                : "bg-white/5 border-white/10 text-white/70 hover:text-white"
-            }`}
+            className={`px-2.5 py-1 text-[11px] rounded-lg border font-semibold cursor-pointer transition-all hover:scale-105 ${w.isFocused
+              ? "bg-primary text-primary-foreground border-primary"
+              : "bg-foreground/5 border-border text-muted-foreground hover:text-foreground"
+              }`}
           >
             {w.title}
           </button>
         ))}
       </div>
 
-      {/* Bottom Right Floating Zoom Buttons & Settings Trigger */}
-      <div className="absolute bottom-6 right-6 flex flex-col gap-1.5 bg-card/85 backdrop-blur-md p-1.5 rounded-2xl border border-white/10 shadow-lg pointer-events-auto z-40">
-        <button 
+      {/* Bottom Right Floating Zoom & Recenter Navigation Bar */}
+      <div className="absolute bottom-6 right-6 flex flex-col gap-1.5 bg-card/90 backdrop-blur-md p-1.5 rounded-2xl border border-border shadow-lg pointer-events-auto z-40">
+        <button
           onClick={zoomIn}
-          className="h-8 w-8 rounded-xl hover:bg-white/5 flex items-center justify-center cursor-pointer transition-colors text-white/80 hover:text-white"
+          className="h-8 w-8 rounded-xl hover:bg-foreground/5 flex items-center justify-center cursor-pointer transition-colors text-muted-foreground hover:text-foreground"
           title="Zoom In"
         >
           <ZoomIn size={16} />
         </button>
-        <button 
+        <button
           onClick={zoomOut}
-          className="h-8 w-8 rounded-xl hover:bg-white/5 flex items-center justify-center cursor-pointer transition-colors text-white/80 hover:text-white"
+          className="h-8 w-8 rounded-xl hover:bg-foreground/5 flex items-center justify-center cursor-pointer transition-colors text-muted-foreground hover:text-foreground"
           title="Zoom Out"
         >
           <ZoomOut size={16} />
         </button>
-        <div className="border-t border-white/10 my-0.5 mx-1" />
-        <button 
+        <div className="border-t border-border my-0.5 mx-1" />
+        <button
           onClick={resetCanvas}
-          className="h-8 w-8 rounded-xl hover:bg-white/5 flex items-center justify-center cursor-pointer transition-colors text-white/80 hover:text-white"
+          className="h-8 w-8 rounded-xl hover:bg-foreground/5 flex items-center justify-center cursor-pointer transition-colors text-muted-foreground hover:text-foreground"
           title="Recenter Canvas"
         >
           <Maximize2 size={14} />
-        </button>
-        <div className="border-t border-white/10 my-0.5 mx-1" />
-        <button 
-          onClick={() => window.dispatchEvent(new Event("decdo-toggle-settings-drawer"))}
-          className="h-8 w-8 rounded-xl hover:bg-white/5 flex items-center justify-center cursor-pointer transition-colors text-primary hover:text-white"
-          title="Open Settings Drawer"
-        >
-          <Settings size={16} />
         </button>
       </div>
 
@@ -1770,6 +1804,9 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, {}>((props, ref) => 
           ⭐ {pinnedLimitToast}
         </div>
       )}
+
+      {/* Animated Workspace Loading Screen */}
+      <WorkspaceLoader isLoading={userId !== null && !isCloudStateLoaded} />
 
     </div>
 

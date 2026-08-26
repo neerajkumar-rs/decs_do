@@ -49,24 +49,34 @@
 }
 
 :root {
+  /* ─── Teal (default theme) ─────────────────────────────────────────────────
+     These are the initial CSS values before ThemeProvider mounts and injects
+     the real theme values via JavaScript. They match the "teal" theme entry
+     in theme-context.tsx.
+     DO NOT use teal hex values inside component code — always use Tailwind
+     semantic classes (bg-card, bg-background, text-primary etc.) so theming
+     works on all current and future themes.
+  ──────────────────────────────────────────────────────────────────────── */
   --background: #082326;
   --bg-gradient: linear-gradient(to bottom, #0D5C63, #051e20);
   --foreground: #ffffff;
-  --card: rgba(13, 46, 49, 0.5);
+  --card: #0d2e31;
+  --card-rgb: 13, 46, 49;
   --card-foreground: #ffffff;
   --popover: #0d2e31;
   --popover-foreground: #ffffff;
   --primary: #78CDD7;
+  --primary-rgb: 120, 205, 215;
   --primary-foreground: #000000;
-  --secondary: #0b3235;
+  --secondary: #0d2e31;
   --secondary-foreground: #ffffff;
   --muted: #0d2e31;
-  --muted-foreground: rgba(255, 255, 255, 0.6);
+  --muted-foreground: rgba(255, 255, 255, 0.55);
   --accent: rgba(255, 255, 255, 0.05);
   --accent-foreground: #ffffff;
   --destructive: #ef4444;
   --border: rgba(120, 205, 215, 0.15);
-  --input: rgba(255, 255, 255, 0.15);
+  --input: rgba(255, 255, 255, 0.12);
   --ring: rgba(120, 205, 215, 0.4);
   --chart-1: #78CDD7;
   --chart-2: #3b82f6;
@@ -90,6 +100,10 @@
 
 .bg-theme-gradient {
   background-image: var(--bg-gradient);
+}
+
+.canvas-bg {
+  background-color: var(--background);
 }
 
 .theme-transition {

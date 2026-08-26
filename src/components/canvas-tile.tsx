@@ -252,16 +252,24 @@ export function CanvasTile({
   const [customUrlError, setCustomUrlError] = useState(""); // Bug #4: tracks invalid URL error message
 
 
-  // Sync saved custom links from localStorage on mount
+  // Sync saved custom links from localStorage on mount and whenever cloud data reloads
   useEffect(() => {
     if (type !== "media" || !isMounted) return;
-    const storedLinks = localStorage.getItem("decdo-custom-media-links");
-    if (storedLinks) {
-      try {
-        const parsed = JSON.parse(storedLinks);
-        if (Array.isArray(parsed)) setSavedCustomLinks(parsed);
-      } catch (e) { }
-    }
+
+    const loadLinks = () => {
+      const storedLinks = localStorage.getItem("decdo-custom-media-links");
+      if (storedLinks) {
+        try {
+          const parsed = JSON.parse(storedLinks);
+          if (Array.isArray(parsed)) setSavedCustomLinks(parsed);
+        } catch (e) { }
+      }
+    };
+
+    loadLinks();
+    // Re-run when cloud profile data is freshly loaded into localStorage
+    window.addEventListener("decdo-media-settings-reloaded", loadLinks);
+    return () => window.removeEventListener("decdo-media-settings-reloaded", loadLinks);
   }, [type, isMounted]);
 
   const handleApplyCustomUrl = (rawUrl: string) => {
@@ -487,17 +495,17 @@ export function CanvasTile({
     if (currentSize === "small") {
       return (
         <div className="flex flex-col items-center justify-center h-full gap-1">
-          <span className="text-2xl font-extrabold tracking-tight text-white">{formatTime(timeRemaining)}</span>
-          <span className="text-[9px] uppercase font-bold text-white/40">{mode}</span>
+          <span className="text-2xl font-extrabold tracking-tight text-foreground">{formatTime(timeRemaining)}</span>
+          <span className="text-[9px] uppercase font-bold text-muted-foreground">{mode}</span>
         </div>
       );
     }
 
     if (showPomoSettings) {
       return (
-        <div className="flex flex-col justify-between h-full py-1.5 px-2 text-white">
-          <div className="flex justify-between items-center border-b border-white/5 pb-2 mb-2 flex-shrink-0">
-            <span className="text-xs font-bold text-white/60 uppercase tracking-widest">Timer Configurations</span>
+        <div className="flex flex-col justify-between h-full py-1.5 px-2 text-foreground">
+          <div className="flex justify-between items-center border-b border-border pb-2 mb-2 flex-shrink-0">
+            <span className="text-xs font-bold text-muted-foreground uppercase tracking-widest">Timer Configurations</span>
             <button
               onClick={() => setShowPomoSettings(false)}
               className="text-[10px] font-extrabold text-primary hover:underline cursor-pointer"
@@ -508,93 +516,86 @@ export function CanvasTile({
 
           <div className="flex-1 overflow-y-auto scrollbar-none pr-1 space-y-3.5 text-xs">
             {/* Durations Group */}
-            <div className="space-y-2 bg-white/5 p-2.5 rounded-xl border border-white/5">
-              <span className="text-[9px] text-white/40 uppercase font-black tracking-wider block">Session Durations (Mins)</span>
+            <div className="space-y-2 bg-foreground/5 p-2.5 rounded-xl border border-border">
+              <span className="text-[9px] text-muted-foreground uppercase font-black tracking-wider block">Session Durations (Mins)</span>
 
               <div className="flex justify-between items-center gap-2">
-                <span className="text-white/60 text-[11px]">Focus:</span>
+                <span className="text-muted-foreground text-[11px]">Focus:</span>
                 <input
                   type="number" min="1" max="120" value={focusMins}
                   onChange={(e) => setFocusMins(Number(e.target.value))}
-                  className="w-14 bg-black/35 border border-white/10 px-1.5 py-1 rounded text-center text-xs outline-none focus:border-primary/50 text-white"
+                  className="w-14 bg-foreground/10 border border-border px-1.5 py-1 rounded text-center text-xs outline-none focus:border-primary/50 text-foreground"
                 />
               </div>
 
               <div className="flex justify-between items-center gap-2">
-                <span className="text-white/60 text-[11px]">Short Break:</span>
+                <span className="text-muted-foreground text-[11px]">Short Break:</span>
                 <input
                   type="number" min="1" max="60" value={breakMins}
                   onChange={(e) => setBreakMins(Number(e.target.value))}
-                  className="w-14 bg-black/35 border border-white/10 px-1.5 py-1 rounded text-center text-xs outline-none focus:border-primary/50 text-white"
+                  className="w-14 bg-foreground/10 border border-border px-1.5 py-1 rounded text-center text-xs outline-none focus:border-primary/50 text-foreground"
                 />
               </div>
 
               <div className="flex justify-between items-center gap-2">
-                <span className="text-white/60 text-[11px]">Long Break:</span>
+                <span className="text-muted-foreground text-[11px]">Long Break:</span>
                 <input
                   type="number" min="1" max="60" value={longBreakMins}
                   onChange={(e) => setLongBreakMins(Number(e.target.value))}
-                  className="w-14 bg-black/35 border border-white/10 px-1.5 py-1 rounded text-center text-xs outline-none focus:border-primary/50 text-white"
+                  className="w-14 bg-foreground/10 border border-border px-1.5 py-1 rounded text-center text-xs outline-none focus:border-primary/50 text-foreground"
                 />
               </div>
             </div>
 
             {/* Cycles Group */}
-            <div className="space-y-2 bg-white/5 p-2.5 rounded-xl border border-white/5">
-              <span className="text-[9px] text-white/40 uppercase font-black tracking-wider block">Interval Cycles</span>
+            <div className="space-y-2 bg-foreground/5 p-2.5 rounded-xl border border-border">
+              <span className="text-[9px] text-muted-foreground uppercase font-black tracking-wider block">Interval Cycles</span>
               <div className="flex justify-between items-center gap-2">
-                <span className="text-white/60 text-[11px]">Cycles before Long Break:</span>
+                <span className="text-muted-foreground text-[11px]">Cycles before Long Break:</span>
                 <input
                   type="number" min="1" max="12" value={longBreakInterval}
                   onChange={(e) => setLongBreakInterval(Number(e.target.value))}
-                  className="w-14 bg-black/35 border border-white/10 px-1.5 py-1 rounded text-center text-xs outline-none focus:border-primary/50 text-white"
+                  className="w-14 bg-foreground/10 border border-border px-1.5 py-1 rounded text-center text-xs outline-none focus:border-primary/50 text-foreground"
                 />
               </div>
             </div>
 
             {/* Auto Start Flags */}
-            <div className="space-y-2 bg-white/5 p-2.5 rounded-xl border border-white/5">
-              <span className="text-[9px] text-white/40 uppercase font-black tracking-wider block">Automations</span>
+            <div className="space-y-2 bg-foreground/5 p-2.5 rounded-xl border border-border">
+              <span className="text-[9px] text-muted-foreground uppercase font-black tracking-wider block">Automations</span>
               <div className="flex justify-between items-center">
-                <span className="text-white/60 text-[11px]">Auto-start Breaks:</span>
+                <span className="text-muted-foreground text-[11px]">Auto-start Breaks:</span>
                 <input
                   type="checkbox" checked={autoStartBreaks}
                   onChange={(e) => setAutoStartBreaks(e.target.checked)}
-                  className="accent-primary h-3.5 w-3.5 bg-black/25 border-white/10 rounded cursor-pointer"
+                  className="accent-primary h-3.5 w-3.5 bg-foreground/10 border-border rounded cursor-pointer"
                 />
               </div>
               <div className="flex justify-between items-center">
-                <span className="text-white/60 text-[11px]">Auto-start Focus:</span>
+                <span className="text-muted-foreground text-[11px]">Auto-start Focus:</span>
                 <input
                   type="checkbox" checked={autoStartFocus}
                   onChange={(e) => setAutoStartFocus(e.target.checked)}
-                  className="accent-primary h-3.5 w-3.5 bg-black/25 border-white/10 rounded cursor-pointer"
+                  className="accent-primary h-3.5 w-3.5 bg-foreground/10 border-border rounded cursor-pointer"
                 />
               </div>
             </div>
 
             {/* Animation Selector */}
-            <div className="space-y-2 bg-white/5 p-2.5 rounded-xl border border-white/5">
-              <span className="text-[9px] text-white/40 uppercase font-black tracking-wider block">Progress Visual Style</span>
-              <div className="grid grid-cols-3 gap-1 bg-black/25 p-0.5 rounded-lg border border-white/10">
+            <div className="space-y-2 bg-foreground/5 p-2.5 rounded-xl border border-border">
+              <span className="text-[9px] text-muted-foreground uppercase font-black tracking-wider block">Progress Visual Style</span>
+              <div className="grid grid-cols-3 gap-1 bg-foreground/10 p-0.5 rounded-lg border border-border">
                 {(["ring", "water", "tree"] as const).map((t) => (
                   <button
                     key={t}
                     type="button"
                     onClick={() => {
                       setAnimationType(t);
-                      localStorage.setItem("decdo-pomo-animation", t);
-                      try {
-                        const stored = localStorage.getItem("decdo-pomo-settings");
-                        const parsed = stored ? JSON.parse(stored) : {};
-                        parsed.animationType = t;
-                        localStorage.setItem("decdo-pomo-settings", JSON.stringify(parsed));
-                        window.dispatchEvent(new Event("decdo-pomo-settings-changed"));
-                      } catch (e) { }
+                      window.dispatchEvent(new CustomEvent("decdo-pomo-animation-change", { detail: t }));
                     }}
                     className={`py-1 text-[9px] font-bold rounded cursor-pointer transition-colors capitalize ${animationType === t
                       ? "bg-primary text-primary-foreground font-black"
-                      : "text-white/60 hover:text-white"
+                      : "text-muted-foreground hover:text-foreground"
                       }`}
                   >
                     {t === "ring" ? "Ring" : t === "water" ? "Glass" : "Tree"}
@@ -614,15 +615,6 @@ export function CanvasTile({
                 autoStartBreaks,
                 autoStartFocus
               );
-              localStorage.setItem("decdo-pomo-settings", JSON.stringify({
-                focusDuration: focusMins * 60,
-                breakDuration: breakMins * 60,
-                longBreakDuration: longBreakMins * 60,
-                longBreakInterval,
-                autoStartBreaks,
-                autoStartFocus,
-                animationType
-              }));
               window.dispatchEvent(new Event("decdo-pomo-settings-changed"));
               setShowPomoSettings(false);
             }}
@@ -656,7 +648,7 @@ export function CanvasTile({
                 animation: wave-move 6s linear infinite;
               }
             `}} />
-            <div className={`relative ${visualSizeClass} border-2 border-white/20 rounded-b-2xl overflow-hidden bg-white/5 flex items-end shadow-inner`}>
+            <div className={`relative ${visualSizeClass} border-2 border-border rounded-b-2xl overflow-hidden bg-foreground/5 flex items-end shadow-inner`}>
               <div
                 className={`absolute bottom-0 left-0 right-0 w-full bg-gradient-to-t ${liquidColor} transition-all duration-500`}
                 style={{ height: `${progress * 100}%` }}
@@ -677,13 +669,13 @@ export function CanvasTile({
                   <span className="w-0.5 h-0.5 bg-white rounded-full animate-bounce" style={{ animationDelay: "0.5s" }} />
                 </div>
               </div>
-              <div className="absolute inset-0 bg-gradient-to-r from-white/10 via-transparent to-white/5 pointer-events-none rounded-b-2xl" />
-              <div className="absolute top-2 left-0 right-0 border-t border-dashed border-white/10 flex justify-between px-1.5 text-[6px] text-white/20">
+              <div className="absolute inset-0 bg-gradient-to-r from-foreground/10 via-transparent to-foreground/5 pointer-events-none rounded-b-2xl" />
+              <div className="absolute top-2 left-0 right-0 border-t border-dashed border-border flex justify-between px-1.5 text-[6px] text-muted-foreground">
                 <span>GOAL</span>
                 <span>100%</span>
               </div>
             </div>
-            <span className={`font-black text-white/50 mt-1.5 ${isStretched ? "text-[11px]" : "text-[9px]"}`}>{Math.round(progress * 100)}% Hydrated</span>
+            <span className={`font-black text-muted-foreground mt-1.5 ${isStretched ? "text-[11px]" : "text-[9px]"}`}>{Math.round(progress * 100)}% Hydrated</span>
           </div>
         );
       }
@@ -754,7 +746,7 @@ export function CanvasTile({
                 </svg>
               )}
             </div>
-            <span className={`font-bold text-white/50 mt-1 uppercase tracking-wider ${isStretched ? "text-[11px]" : "text-[9px]"}`}>
+            <span className={`font-bold text-muted-foreground mt-1 uppercase tracking-wider ${isStretched ? "text-[11px]" : "text-[9px]"}`}>
               {stage === 1 ? "Sprout" : stage === 2 ? "Sapling" : stage === 3 ? "Young Tree" : stage === 4 ? "Canopy" : "Blooming!"}
             </span>
           </div>
@@ -769,7 +761,7 @@ export function CanvasTile({
       return (
         <div className="relative flex justify-center items-center">
           <svg className={`${visualSizeClass} transform -rotate-90`}>
-            <circle cx={ringCenter} cy={ringCenter} r={ringRadius} className="stroke-white/5 fill-transparent" strokeWidth="6" />
+            <circle cx={ringCenter} cy={ringCenter} r={ringRadius} className="stroke-foreground/10 fill-transparent" strokeWidth="6" />
             <circle
               cx={ringCenter}
               cy={ringCenter}
@@ -787,35 +779,35 @@ export function CanvasTile({
             />
           </svg>
           <div className="absolute flex flex-col items-center justify-center">
-            <span className={`font-black text-white/90 ${isStretched ? "text-xl" : "text-xs"}`}>{Math.round(percent * 100)}%</span>
-            <span className={`uppercase tracking-wider text-white/40 mt-0.5 ${isStretched ? "text-[10px]" : "text-[8px]"}`}>{mode}</span>
+            <span className={`font-black text-foreground ${isStretched ? "text-xl" : "text-xs"}`}>{Math.round(percent * 100)}%</span>
+            <span className={`uppercase tracking-wider text-muted-foreground mt-0.5 ${isStretched ? "text-[10px]" : "text-[8px]"}`}>{mode}</span>
           </div>
         </div>
       );
     };
 
     return (
-      <div className="flex flex-col justify-between h-full py-1 text-white select-none">
+      <div className="flex flex-col justify-between h-full py-1 text-foreground select-none">
         {/* Header section with Settings Gear */}
         <div className="flex justify-between items-center px-1">
           <div className="flex flex-col">
-            <span className="text-[9px] font-bold text-white/40 uppercase tracking-widest">
+            <span className="text-[9px] font-bold text-muted-foreground uppercase tracking-widest">
               {mode === "focus" ? "Focus Session" : mode === "break" ? "Break Session" : "Long Break"}
             </span>
-            <span className="text-4xl font-black mt-0.5 tracking-tight text-white">{formatTime(timeRemaining)}</span>
+            <span className="text-4xl font-black mt-0.5 tracking-tight text-foreground">{formatTime(timeRemaining)}</span>
           </div>
 
           <div className="flex items-center gap-1.5">
             <button
               onClick={() => setShowPomoSettings(true)}
-              className="p-1 rounded-lg border border-white/10 hover:border-white/20 text-white/60 hover:text-white cursor-pointer bg-white/5 transition-colors"
+              className="p-1 rounded-lg border border-border hover:border-foreground/20 text-muted-foreground hover:text-foreground cursor-pointer bg-foreground/5 transition-colors"
               title="Timer presets settings"
             >
               <Settings size={12} />
             </button>
             <span className={`text-[9px] uppercase font-black tracking-wider border px-2 py-0.5 rounded-full transition-all ${isRunning
               ? "bg-primary/15 text-primary border-primary/20 animate-pulse"
-              : "bg-white/5 text-white/40 border-white/10"
+              : "bg-foreground/5 text-muted-foreground border-border"
               }`}>
               {isRunning ? "Running" : "Paused"}
             </span>
@@ -831,22 +823,22 @@ export function CanvasTile({
         <div className="px-1 relative z-20">
           <button
             onClick={() => setShowTaskDropdown(!showTaskDropdown)}
-            className="w-full flex items-center justify-between bg-white/5 border border-white/10 hover:border-white/20 px-2.5 py-1.5 rounded-xl text-[11px] text-white/80 hover:text-white cursor-pointer transition-colors"
+            className="w-full flex items-center justify-between bg-foreground/5 border border-border hover:border-foreground/20 px-2.5 py-1.5 rounded-xl text-[11px] text-foreground cursor-pointer transition-colors"
           >
             <div className="flex items-center gap-1.5 truncate">
-              <Clock size={11} className={activeTask ? "text-primary animate-pulse" : "text-white/40"} />
+              <Clock size={11} className={activeTask ? "text-primary animate-pulse" : "text-muted-foreground"} />
               <span className="truncate">
                 {activeTask ? `Active: ${activeTask.text}` : "Link task for pomodoro..."}
               </span>
             </div>
-            <ChevronDown size={11} className={`text-white/40 transition-transform ${showTaskDropdown ? "rotate-180" : ""}`} />
+            <ChevronDown size={11} className={`text-muted-foreground transition-transform ${showTaskDropdown ? "rotate-180" : ""}`} />
           </button>
 
           {showTaskDropdown && (
-            <div className="absolute left-0 right-0 mt-1 bg-[#1a1a1a] border border-white/10 rounded-xl shadow-2xl z-30 max-h-36 overflow-y-auto scrollbar-none py-1">
+            <div className="absolute left-0 right-0 mt-1 bg-card border border-border rounded-xl shadow-2xl z-30 max-h-36 overflow-y-auto scrollbar-none py-1">
 
               {todoTasks.filter(t => !t.completed).length === 0 ? (
-                <div className="text-[9px] text-white/30 italic text-center py-2">No pending tasks. Create one!</div>
+                <div className="text-[9px] text-muted-foreground italic text-center py-2">No pending tasks. Create one!</div>
               ) : (
                 todoTasks.filter(t => !t.completed).map(t => (
                   <button
@@ -855,7 +847,7 @@ export function CanvasTile({
                       onSetActivePomoTaskId?.(t.id);
                       setShowTaskDropdown(false);
                     }}
-                    className="w-full text-left px-2.5 py-1.5 text-[11px] text-white/70 hover:text-white hover:bg-white/5 truncate cursor-pointer transition-colors"
+                    className="w-full text-left px-2.5 py-1.5 text-[11px] text-foreground hover:bg-foreground/5 truncate cursor-pointer transition-colors"
                   >
                     {t.text}
                   </button>
@@ -876,7 +868,7 @@ export function CanvasTile({
           </button>
           <button
             onClick={handleReset}
-            className="h-8 w-8 rounded-xl border border-white/10 flex items-center justify-center hover:bg-white/5 cursor-pointer text-white/60 hover:text-white transition-colors"
+            className="h-8 w-8 rounded-xl border border-border flex items-center justify-center hover:bg-foreground/5 cursor-pointer text-muted-foreground hover:text-foreground transition-colors"
           >
             <RotateCcw size={12} />
           </button>
@@ -893,7 +885,7 @@ export function CanvasTile({
       return (
         <div className="flex flex-col items-center justify-center h-full gap-1.5">
           <ListTodo size={24} className="text-primary" />
-          <span className="text-[10px] text-white/50 font-bold uppercase">{uncompletedCount} Tasks Left</span>
+          <span className="text-[10px] text-muted-foreground font-bold uppercase">{uncompletedCount} Tasks Left</span>
         </div>
       );
     }
@@ -903,23 +895,23 @@ export function CanvasTile({
       return (
         <div
           key={t.id}
-          className={`flex items-center justify-between bg-white/5 border border-white/5 hover:border-white/10 px-2.5 py-1.5 rounded-xl text-xs transition-all ${t.completed ? "opacity-45" : ""
+          className={`flex items-center justify-between bg-foreground/5 border border-border hover:border-foreground/20 px-2.5 py-1.5 rounded-xl text-xs transition-all ${t.completed ? "opacity-45" : ""
             }`}
         >
           <div className="flex items-center gap-2 min-w-0 flex-1">
             <button
               onClick={() => onToggleTodoTask?.(t.id)}
-              className="text-white/40 hover:text-white transition-colors cursor-pointer flex-shrink-0"
+              className="text-muted-foreground hover:text-foreground transition-colors cursor-pointer flex-shrink-0"
             >
               {t.completed ? (
                 <CheckSquare size={14} className="text-primary" />
               ) : (
-                <Circle size={14} className="text-white/30 hover:border-primary/50" />
+                <Circle size={14} className="text-muted-foreground/40 hover:border-primary/50" />
               )}
             </button>
 
             <div className="flex flex-col min-w-0 flex-1">
-              <span className={`truncate text-white font-medium ${t.completed ? "line-through text-white/40" : ""}`}>
+              <span className={`truncate text-foreground font-medium ${t.completed ? "line-through text-muted-foreground" : ""}`}>
                 {t.text}
               </span>
 
@@ -936,7 +928,7 @@ export function CanvasTile({
           <div className="flex items-center gap-1 ml-2 flex-shrink-0" onClick={(e) => e.stopPropagation()}>
             <button
               onClick={() => onToggleTodoAttribute?.(t.id, "pinned")}
-              className={`p-1 rounded hover:bg-white/5 transition-colors cursor-pointer ${t.pinned ? "text-amber-400" : "text-white/20 hover:text-white/40"
+              className={`p-1 rounded hover:bg-foreground/10 transition-colors cursor-pointer ${t.pinned ? "text-amber-400" : "text-muted-foreground/40 hover:text-foreground"
                 }`}
               title={t.pinned ? "Unpin task" : "Pin to Top 3 Priorities"}
             >
@@ -945,7 +937,7 @@ export function CanvasTile({
 
             <button
               onClick={() => onToggleTodoAttribute?.(t.id, "important")}
-              className={`p-1 rounded hover:bg-white/5 transition-colors cursor-pointer ${t.important ? "text-orange-400" : "text-white/20 hover:text-white/40"
+              className={`p-1 rounded hover:bg-foreground/10 transition-colors cursor-pointer ${t.important ? "text-orange-400" : "text-muted-foreground/40 hover:text-foreground"
                 }`}
               title="Toggle Important"
             >
@@ -954,7 +946,7 @@ export function CanvasTile({
 
             <button
               onClick={() => onToggleTodoAttribute?.(t.id, "urgent")}
-              className={`p-1 rounded hover:bg-white/5 transition-colors cursor-pointer ${t.urgent ? "text-red-400" : "text-white/20 hover:text-white/40"
+              className={`p-1 rounded hover:bg-foreground/10 transition-colors cursor-pointer ${t.urgent ? "text-red-400" : "text-muted-foreground/40 hover:text-foreground"
                 }`}
               title="Toggle Urgent"
             >
@@ -963,7 +955,7 @@ export function CanvasTile({
 
             <button
               onClick={() => onDeleteTodoTask?.(t.id)}
-              className="p-1 rounded hover:bg-red-500/10 text-white/20 hover:text-red-400 transition-colors cursor-pointer"
+              className="p-1 rounded hover:bg-red-500/10 text-muted-foreground/40 hover:text-red-400 transition-colors cursor-pointer"
               title="Delete Task"
             >
               <Trash2 size={11} />
@@ -979,9 +971,9 @@ export function CanvasTile({
         <div
           key={t.id}
           onClick={() => onToggleTodoTask?.(t.id)}
-          className="flex items-center justify-between bg-white/5 hover:bg-white/10 px-2 py-1.5 rounded-lg cursor-pointer transition-all border border-transparent hover:border-white/10 text-[10px] group"
+          className="flex items-center justify-between bg-foreground/5 hover:bg-foreground/10 px-2 py-1.5 rounded-lg cursor-pointer transition-all border border-transparent hover:border-border text-[10px] group"
         >
-          <span className="truncate text-white font-medium flex-1 pr-1">
+          <span className="truncate text-foreground font-medium flex-1 pr-1">
             {t.text}
           </span>
           <div className="flex items-center gap-1 flex-shrink-0">
@@ -1013,13 +1005,13 @@ export function CanvasTile({
       });
 
     return (
-      <div className="flex flex-col h-full py-1 text-white gap-2 min-h-0">
+      <div className="flex flex-col h-full py-1 text-foreground gap-2 min-h-0">
         {/* Toggle Pill Segment Selector */}
-        <div className="flex items-center justify-between text-[10px] font-bold text-white/40 uppercase border-b border-white/5 pb-2 flex-shrink-0">
-          <div className="flex items-center gap-1 bg-white/5 p-0.5 rounded-lg border border-white/10">
+        <div className="flex items-center justify-between text-[10px] font-bold text-muted-foreground uppercase border-b border-border pb-2 flex-shrink-0">
+          <div className="flex items-center gap-1 bg-foreground/5 p-0.5 rounded-lg border border-border">
             <button
               onClick={() => setTodoView("list")}
-              className={`px-2 py-1 rounded-md flex items-center gap-1 cursor-pointer transition-all ${todoView === "list" ? "bg-primary text-primary-foreground font-black" : "text-white/50 hover:text-white"
+              className={`px-2 py-1 rounded-md flex items-center gap-1 cursor-pointer transition-all ${todoView === "list" ? "bg-primary text-primary-foreground font-black" : "text-muted-foreground hover:text-foreground"
                 }`}
             >
               <List size={10} />
@@ -1027,7 +1019,7 @@ export function CanvasTile({
             </button>
             <button
               onClick={() => setTodoView("matrix")}
-              className={`px-2 py-1 rounded-md flex items-center gap-1 cursor-pointer transition-all ${todoView === "matrix" ? "bg-primary text-primary-foreground font-black" : "text-white/50 hover:text-white"
+              className={`px-2 py-1 rounded-md flex items-center gap-1 cursor-pointer transition-all ${todoView === "matrix" ? "bg-primary text-primary-foreground font-black" : "text-muted-foreground hover:text-foreground"
                 }`}
             >
               <LayoutGrid size={10} />
@@ -1069,14 +1061,14 @@ export function CanvasTile({
         {/* View Switch rendering */}
         <div className="flex-1 min-h-0 overflow-hidden relative">
           {isClassifying && (
-            <div className="absolute inset-0 bg-[#0d2e31]/95 flex flex-col items-center justify-center gap-2.5 z-30 animate-fade-in">
+            <div className="absolute inset-0 bg-card/95 flex flex-col items-center justify-center gap-2.5 z-30 animate-fade-in">
               <div className="relative flex items-center justify-center">
                 <Loader2 size={32} className="text-primary animate-spin" />
                 <Sparkles size={14} className="text-primary absolute animate-pulse" />
               </div>
               <div className="flex flex-col items-center gap-0.5 px-4 text-center">
-                <span className="text-[10px] font-black text-white/95 uppercase tracking-widest animate-pulse">AI Agent Reasoning</span>
-                <span className="text-[9px] text-white/40 max-w-[200px]">Classifying tasks into Eisenhower quadrants based on context...</span>
+                <span className="text-[10px] font-black text-foreground uppercase tracking-widest animate-pulse">AI Agent Reasoning</span>
+                <span className="text-[9px] text-muted-foreground max-w-[200px]">Classifying tasks into Eisenhower quadrants based on context...</span>
               </div>
             </div>
           )}
@@ -1089,7 +1081,7 @@ export function CanvasTile({
                   <span>Top 3 Daily Priorities</span>
                 </div>
                 {pinnedTasks.length === 0 ? (
-                  <div className="text-[10px] text-white/20 italic border border-dashed border-white/5 bg-white/5 p-3 rounded-xl text-center">
+                  <div className="text-[10px] text-muted-foreground italic border border-dashed border-border bg-foreground/5 p-3 rounded-xl text-center">
                     Star a task to pin it as a daily priority.
                   </div>
                 ) : (
@@ -1099,12 +1091,12 @@ export function CanvasTile({
 
               {/* Other Tasks Section */}
               <div className="flex flex-col gap-1.5">
-                <div className="flex items-center gap-1 pl-1 mb-0.5 text-[10px] font-black text-white/40 uppercase tracking-widest">
+                <div className="flex items-center gap-1 pl-1 mb-0.5 text-[10px] font-black text-muted-foreground uppercase tracking-widest">
                   <ListTodo size={10} />
                   <span>All Other Tasks</span>
                 </div>
                 {otherTasks.length === 0 ? (
-                  <div className="text-[10px] text-white/20 italic text-center py-4">No other tasks.</div>
+                  <div className="text-[10px] text-muted-foreground italic text-center py-4">No other tasks.</div>
                 ) : (
                   otherTasks.map(renderTaskRow)
                 )}
@@ -1120,11 +1112,11 @@ export function CanvasTile({
                     <Flame size={10} className="text-primary animate-pulse" />
                     <span>Do First</span>
                   </span>
-                  <span className="text-[8px] text-primary/50">Urgent + Imp</span>
+                  <span className="text-[8px] text-primary/70">Urgent + Imp</span>
                 </div>
                 <div className="flex-1 overflow-y-auto scrollbar-none flex flex-col gap-1 min-h-0">
                   {quad1.length === 0 ? (
-                    <span className="text-[9px] text-white/20 italic block text-center py-2">Empty</span>
+                    <span className="text-[9px] text-muted-foreground italic block text-center py-2">Empty</span>
                   ) : (
                     quad1.map(renderMatrixItem)
                   )}
@@ -1132,17 +1124,17 @@ export function CanvasTile({
               </div>
 
               {/* Q2: Delegate (Urgent & Not Important) */}
-              <div className="bg-white/5 border border-white/5 rounded-xl p-2 flex flex-col min-h-0">
-                <div className="flex items-center justify-between border-b border-white/10 pb-1 mb-1.5 flex-shrink-0">
+              <div className="bg-foreground/5 border border-border rounded-xl p-2 flex flex-col min-h-0">
+                <div className="flex items-center justify-between border-b border-border pb-1 mb-1.5 flex-shrink-0">
                   <span className="font-extrabold text-red-400 uppercase tracking-wider flex items-center gap-1">
                     <Clock size={10} />
                     <span>Delegate</span>
                   </span>
-                  <span className="text-[8px] text-white/30">Urgent + Non-Imp</span>
+                  <span className="text-[8px] text-muted-foreground">Urgent + Non-Imp</span>
                 </div>
                 <div className="flex-1 overflow-y-auto scrollbar-none flex flex-col gap-1 min-h-0">
                   {quad2.length === 0 ? (
-                    <span className="text-[9px] text-white/20 italic block text-center py-2">Empty</span>
+                    <span className="text-[9px] text-muted-foreground italic block text-center py-2">Empty</span>
                   ) : (
                     quad2.map(renderMatrixItem)
                   )}
@@ -1150,17 +1142,17 @@ export function CanvasTile({
               </div>
 
               {/* Q3: Schedule (Important & Not Urgent) */}
-              <div className="bg-white/5 border border-white/5 rounded-xl p-2 flex flex-col min-h-0">
-                <div className="flex items-center justify-between border-b border-white/10 pb-1 mb-1.5 flex-shrink-0">
+              <div className="bg-foreground/5 border border-border rounded-xl p-2 flex flex-col min-h-0">
+                <div className="flex items-center justify-between border-b border-border pb-1 mb-1.5 flex-shrink-0">
                   <span className="font-extrabold text-orange-400 uppercase tracking-wider flex items-center gap-1">
                     <Calendar size={10} />
                     <span>Schedule</span>
                   </span>
-                  <span className="text-[8px] text-white/30">Non-Urgent + Imp</span>
+                  <span className="text-[8px] text-muted-foreground">Non-Urgent + Imp</span>
                 </div>
                 <div className="flex-1 overflow-y-auto scrollbar-none flex flex-col gap-1 min-h-0">
                   {quad3.length === 0 ? (
-                    <span className="text-[9px] text-white/20 italic block text-center py-2">Empty</span>
+                    <span className="text-[9px] text-muted-foreground italic block text-center py-2">Empty</span>
                   ) : (
                     quad3.map(renderMatrixItem)
                   )}
@@ -1168,17 +1160,17 @@ export function CanvasTile({
               </div>
 
               {/* Q4: Eliminate (Not Urgent & Not Important) */}
-              <div className="bg-white/5 border border-white/5 rounded-xl p-2 flex flex-col min-h-0">
-                <div className="flex items-center justify-between border-b border-white/10 pb-1 mb-1.5 flex-shrink-0">
-                  <span className="font-extrabold text-white/40 uppercase tracking-wider flex items-center gap-1">
+              <div className="bg-foreground/5 border border-border rounded-xl p-2 flex flex-col min-h-0">
+                <div className="flex items-center justify-between border-b border-border pb-1 mb-1.5 flex-shrink-0">
+                  <span className="font-extrabold text-muted-foreground uppercase tracking-wider flex items-center gap-1">
                     <Circle size={10} />
                     <span>Eliminate</span>
                   </span>
-                  <span className="text-[8px] text-white/25">Non-Urgent/Imp</span>
+                  <span className="text-[8px] text-muted-foreground">Non-Urgent/Imp</span>
                 </div>
                 <div className="flex-1 overflow-y-auto scrollbar-none flex flex-col gap-1 min-h-0">
                   {quad4.length === 0 ? (
-                    <span className="text-[9px] text-white/20 italic block text-center py-2">Empty</span>
+                    <span className="text-[9px] text-muted-foreground italic block text-center py-2">Empty</span>
                   ) : (
                     quad4.map(renderMatrixItem)
                   )}
@@ -1189,13 +1181,13 @@ export function CanvasTile({
         </div>
 
         {/* Input creation form */}
-        <form onSubmit={handleAddTodo} className="flex gap-1.5 mt-auto pt-2 border-t border-white/5 flex-shrink-0">
+        <form onSubmit={handleAddTodo} className="flex gap-1.5 mt-auto pt-2 border-t border-border flex-shrink-0">
           <input
             type="text"
             placeholder="Add new task..."
             value={newTodoText}
             onChange={(e) => setNewTodoText(e.target.value)}
-            className="flex-1 bg-white/5 border border-white/10 px-2.5 py-1.5 rounded-lg text-xs outline-none focus:border-primary/50 text-white placeholder-white/20"
+            className="flex-1 bg-foreground/5 border border-border px-2.5 py-1.5 rounded-lg text-xs outline-none focus:border-primary/50 text-foreground placeholder:text-muted-foreground/40"
           />
           <button type="submit" className="px-2 py-1 rounded-lg bg-primary text-primary-foreground flex items-center justify-center cursor-pointer hover:bg-primary/95 transition-colors">
             <Plus size={14} />
@@ -1216,17 +1208,17 @@ export function CanvasTile({
 
     if (currentSize === "small") {
       return (
-        <div className="flex flex-col items-center justify-center h-full gap-1.5 text-white">
+        <div className="flex flex-col items-center justify-center h-full gap-1.5 text-foreground">
           <Bot size={24} className="text-primary animate-pulse" />
-          <span className="text-[10px] text-white/50 font-bold uppercase">{chatMessages.length} Messages</span>
+          <span className="text-[10px] text-muted-foreground font-bold uppercase">{chatMessages.length} Messages</span>
         </div>
       );
     }
 
     return (
-      <div className="flex flex-col h-full text-white min-h-0">
+      <div className="flex flex-col h-full text-foreground min-h-0">
         {/* Chat history log takes full space */}
-        <div className="flex-1 flex flex-col min-h-0 bg-black/15 border border-white/5 rounded-xl p-3">
+        <div className="flex-1 flex flex-col min-h-0 bg-foreground/5 border border-border rounded-xl p-3">
           <div className="flex-1 overflow-y-auto scrollbar-none space-y-3.5 pr-1 py-1">
             {chatMessages.map((msg) => (
               <div key={msg.id} className={`flex items-start gap-2.5 ${msg.sender === "user" ? "justify-end" : "justify-start"}`}>
@@ -1238,17 +1230,17 @@ export function CanvasTile({
                 <div className="flex flex-col max-w-[80%]">
                   <div className={`text-xs px-3.5 py-2.5 rounded-2xl leading-relaxed ${msg.sender === "user"
                     ? "bg-primary text-primary-foreground font-semibold rounded-tr-none shadow-md shadow-primary/5 theme-transition"
-                    : "bg-white/5 border border-white/5 text-white/90 rounded-tl-none"
+                    : "bg-foreground/5 border border-border text-foreground rounded-tl-none"
                     }`}>
                     {msg.text || (msg.isTyping && (
-                      <div className="flex items-center gap-1.5 text-white/50">
+                      <div className="flex items-center gap-1.5 text-muted-foreground">
                         <Loader2 size={11} className="animate-spin" />
                         <span>Thinking...</span>
                       </div>
                     ))}
                   </div>
                   {/* Timestamp & Model Badge */}
-                  <div className={`flex items-center gap-1.5 mt-1 px-1 text-[8px] text-white/30 ${msg.sender === "user" ? "justify-end" : "justify-start"}`}>
+                  <div className={`flex items-center gap-1.5 mt-1 px-1 text-[8px] text-muted-foreground/60 ${msg.sender === "user" ? "justify-end" : "justify-start"}`}>
                     <span>
                       {isMounted
                         ? new Date(msg.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })
@@ -1265,7 +1257,7 @@ export function CanvasTile({
                   </div>
                 </div>
                 {msg.sender === "user" && (
-                  <div className="h-7 w-7 rounded-lg bg-white/5 border border-white/10 flex items-center justify-center text-white/60 flex-shrink-0">
+                  <div className="h-7 w-7 rounded-lg bg-foreground/5 border border-border flex items-center justify-center text-muted-foreground flex-shrink-0">
                     <User size={13} />
                   </div>
                 )}
@@ -1293,26 +1285,26 @@ export function CanvasTile({
 
     if (currentSize === "small") {
       return (
-        <div className="flex flex-col h-full justify-between p-1 text-white gap-2 select-none relative overflow-hidden">
+        <div className="flex flex-col h-full justify-between p-1 text-foreground gap-2 select-none relative overflow-hidden">
           <div className="flex items-center gap-3 relative z-10">
             <img
               src={coverArtUrl}
               alt={displayTitle}
-              className="w-14 h-14 rounded-lg object-cover shadow-md border border-white/10"
+              className="w-14 h-14 rounded-lg object-cover shadow-md border border-border"
             />
             <div className="flex-1 min-w-0">
               <div className="text-xs font-bold truncate text-primary">{displayTitle}</div>
-              <div className="text-[10px] text-white/50 truncate font-semibold">{displayArtist}</div>
+              <div className="text-[10px] text-muted-foreground truncate font-semibold">{displayArtist}</div>
             </div>
           </div>
 
-          <div className="flex items-center justify-between bg-white/5 px-2.5 py-1.5 rounded-lg border border-white/5 relative z-10">
+          <div className="flex items-center justify-between bg-foreground/5 px-2.5 py-1.5 rounded-lg border border-border relative z-10">
             <button
               onClick={() => {
                 setCustomActiveYtId(null);
                 handlePrevTrack();
               }}
-              className="text-white/60 hover:text-white transition-colors cursor-pointer"
+              className="text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
             >
               <SkipBack size={14} />
             </button>
@@ -1327,7 +1319,7 @@ export function CanvasTile({
                 setCustomActiveYtId(null);
                 handleNextTrack();
               }}
-              className="text-white/60 hover:text-white transition-colors cursor-pointer"
+              className="text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
             >
               <SkipForward size={14} />
             </button>
@@ -1348,9 +1340,9 @@ export function CanvasTile({
     }
 
     return (
-      <div className="flex flex-col h-full text-white min-h-0 select-none gap-2">
+      <div className="flex flex-col h-full text-foreground min-h-0 select-none gap-2">
         {/* Personalized Custom Link Input Bar */}
-        <div className="flex items-center gap-1.5 bg-black/40 border border-white/10 px-2 py-1 rounded-lg flex-shrink-0">
+        <div className="flex items-center gap-1.5 bg-foreground/10 border border-border px-2 py-1 rounded-lg flex-shrink-0">
           <input
             type="text"
             placeholder="Paste YouTube audio or playlist link..."
@@ -1359,7 +1351,7 @@ export function CanvasTile({
             onKeyDown={(e) => {
               if (e.key === "Enter") handleApplyCustomUrl(customInputUrl);
             }}
-            className="bg-transparent text-[11px] text-white/90 placeholder-white/40 focus:outline-none flex-1 font-mono"
+            className="bg-transparent text-[11px] text-foreground placeholder:text-muted-foreground/40 focus:outline-none flex-1 font-mono"
           />
           <button
             onClick={() => handleApplyCustomUrl(customInputUrl)}
@@ -1379,7 +1371,7 @@ export function CanvasTile({
               </button>
               <button
                 onClick={() => setCustomActiveYtId(null)}
-                className="text-[10px] font-bold text-white/70 bg-white/10 hover:bg-white/20 border border-white/10 px-1.5 py-0.5 rounded transition-colors cursor-pointer flex-shrink-0"
+                className="text-[10px] font-bold text-muted-foreground bg-foreground/10 hover:bg-foreground/20 border border-border px-1.5 py-0.5 rounded transition-colors cursor-pointer flex-shrink-0"
               >
                 Reset
               </button>
@@ -1416,7 +1408,7 @@ export function CanvasTile({
                 onError={(e) => {
                   (e.target as HTMLImageElement).src = `https://img.youtube.com/vi/${activeYtId}/0.jpg`;
                 }}
-                className={`${isStretchedMedia ? "w-24 h-24" : "w-22 h-22"} rounded-2xl object-cover shadow-2xl border border-white/20 transition-transform duration-500 hover:scale-105`}
+                className={`${isStretchedMedia ? "w-24 h-24" : "w-22 h-22"} rounded-2xl object-cover shadow-2xl border border-border transition-transform duration-500 hover:scale-105`}
               />
               {isPlayingMedia && (
                 <div className="absolute inset-0 rounded-2xl bg-gradient-to-t from-black/70 to-transparent pointer-events-none flex items-end justify-center pb-2">
@@ -1426,7 +1418,7 @@ export function CanvasTile({
             </div>
 
             {/* Vertical Gradient Separator Line */}
-            <div className="w-[1px] h-20 bg-gradient-to-b from-transparent via-white/25 to-transparent flex-shrink-0 shadow-sm" />
+            <div className="w-[1px] h-20 bg-gradient-to-b from-transparent via-border to-transparent flex-shrink-0 shadow-sm" />
 
             {/* Right Track Info & Scaled Centered Playback Controls */}
             <div className="flex-1 min-w-0 flex flex-col items-center justify-center text-center py-0.5">
@@ -1434,7 +1426,7 @@ export function CanvasTile({
                 <div className={`${isStretchedMedia ? "text-base" : "text-sm"} font-black tracking-tight truncate text-primary drop-shadow`}>
                   {displayTitle}
                 </div>
-                <div className={`${isStretchedMedia ? "text-xs" : "text-[11px]"} text-white/70 truncate font-semibold mt-0.5`}>
+                <div className={`${isStretchedMedia ? "text-xs" : "text-[11px]"} text-muted-foreground truncate font-semibold mt-0.5`}>
                   {displayArtist}
                 </div>
               </div>
@@ -1446,7 +1438,7 @@ export function CanvasTile({
                     setCustomActiveYtId(null);
                     handlePrevTrack();
                   }}
-                  className="w-9 h-9 rounded-full bg-white/10 hover:bg-white/20 border border-white/20 flex items-center justify-center text-white/80 hover:text-white transition-all cursor-pointer hover:scale-105 active:scale-95"
+                  className="w-9 h-9 rounded-full bg-foreground/10 hover:bg-foreground/20 border border-border flex items-center justify-center text-muted-foreground hover:text-foreground transition-all cursor-pointer hover:scale-105 active:scale-95"
                   title="Previous Track"
                 >
                   <SkipBack size={15} />
@@ -1465,17 +1457,17 @@ export function CanvasTile({
                     setCustomActiveYtId(null);
                     handleNextTrack();
                   }}
-                  className="w-9 h-9 rounded-full bg-white/10 hover:bg-white/20 border border-white/20 flex items-center justify-center text-white/80 hover:text-white transition-all cursor-pointer hover:scale-105 active:scale-95"
+                  className="w-9 h-9 rounded-full bg-foreground/10 hover:bg-foreground/20 border border-border flex items-center justify-center text-muted-foreground hover:text-foreground transition-all cursor-pointer hover:scale-105 active:scale-95"
                   title="Next Track"
                 >
                   <SkipForward size={15} />
                 </button>
 
                 {/* Scaled Volume Control */}
-                <div className="flex items-center gap-1.5 pl-3 border-l border-white/20 ml-1">
+                <div className="flex items-center gap-1.5 pl-3 border-l border-border ml-1">
                   <button
                     onClick={() => setIsMuted(!isMuted)}
-                    className="text-white/70 hover:text-white transition-colors cursor-pointer"
+                    className="text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
                     title={isMuted ? "Unmute" : "Mute"}
                   >
                     {isMuted || mediaVolume === 0 ? <VolumeX size={14} /> : <Volume2 size={14} />}
@@ -1491,7 +1483,7 @@ export function CanvasTile({
                       setMediaVolume(val);
                       setIsMuted(false);
                     }}
-                    className="w-16 h-1.5 bg-white/20 rounded-lg appearance-none cursor-pointer accent-primary"
+                    className="w-16 h-1.5 bg-foreground/20 rounded-lg appearance-none cursor-pointer accent-primary"
                     title={`Volume: ${Math.round((isMuted ? 0 : mediaVolume) * 100)}%`}
                   />
                 </div>
@@ -1526,10 +1518,10 @@ export function CanvasTile({
                   setCurrentTrackIdx(0);
                   setIsPlayingMedia(true);
                 }}
-                className={`flex-shrink-0 w-28 h-full rounded-xl border flex flex-col items-center justify-between p-1.5 text-center cursor-pointer transition-all hover:bg-white/10 relative overflow-hidden bg-black/40 ${isActive ? "border-primary bg-primary/20 ring-1 ring-primary/40" : "border-white/10"}`}
+                className={`flex-shrink-0 w-28 h-full rounded-xl border flex flex-col items-center justify-between p-1.5 text-center cursor-pointer transition-all hover:bg-foreground/10 relative overflow-hidden bg-foreground/5 ${isActive ? "border-primary bg-primary/20 ring-1 ring-primary/40" : "border-border"}`}
               >
-                <img src={stationThumb} alt={pl.title} className="w-full h-13 rounded-lg object-cover border border-white/10 opacity-90 shadow-sm" />
-                <span className={`text-[10px] truncate w-full px-1 ${isActive ? "text-primary font-black" : "text-white/80 font-bold"}`}>{pl.title}</span>
+                <img src={stationThumb} alt={pl.title} className="w-full h-13 rounded-lg object-cover border border-border opacity-90 shadow-sm" />
+                <span className={`text-[10px] truncate w-full px-1 ${isActive ? "text-primary font-black" : "text-foreground font-bold"}`}>{pl.title}</span>
               </button>
             );
           })}
@@ -1545,9 +1537,9 @@ export function CanvasTile({
                   setCustomActiveYtId(savedLink.youtubeId);
                   setIsPlayingMedia(true);
                 }}
-                className={`flex-shrink-0 w-28 h-full rounded-xl border flex flex-col items-center justify-between p-1.5 text-center cursor-pointer transition-all hover:bg-white/10 relative overflow-hidden bg-black/40 ${isActive ? "border-primary bg-primary/20 ring-1 ring-primary/40" : "border-white/10"}`}
+                className={`flex-shrink-0 w-28 h-full rounded-xl border flex flex-col items-center justify-between p-1.5 text-center cursor-pointer transition-all hover:bg-foreground/10 relative overflow-hidden bg-foreground/5 ${isActive ? "border-primary bg-primary/20 ring-1 ring-primary/40" : "border-border"}`}
               >
-                <div className="relative w-full h-13 rounded-lg overflow-hidden border border-white/10">
+                <div className="relative w-full h-13 rounded-lg overflow-hidden border border-border">
                   <img src={linkThumb} alt={savedLink.title} className="w-full h-full object-cover opacity-90" />
                   <span className="absolute top-0.5 left-0.5 bg-primary/90 text-primary-foreground text-[8px] font-black px-1 rounded shadow-sm">My Track</span>
                   <button
@@ -1558,7 +1550,7 @@ export function CanvasTile({
                     <Trash2 size={10} />
                   </button>
                 </div>
-                <span className={`text-[10px] truncate w-full px-1 ${isActive ? "text-primary font-black" : "text-white/80 font-bold"}`}>{savedLink.title}</span>
+                <span className={`text-[10px] truncate w-full px-1 ${isActive ? "text-primary font-black" : "text-foreground font-bold"}`}>{savedLink.title}</span>
               </div>
             );
           })}
@@ -1569,9 +1561,9 @@ export function CanvasTile({
 
   return (
     <div
-      className={`absolute pointer-events-auto bg-[#0d2e31] rounded-2xl border flex flex-col shadow-2xl transition-shadow ${isFocused
+      className={`absolute pointer-events-auto bg-card rounded-2xl border flex flex-col shadow-2xl transition-all theme-transition ${isFocused
         ? "border-primary shadow-primary/10 ring-2 ring-primary/25"
-        : "border-white/10 hover:border-white/20"
+        : "border-border hover:border-foreground/20"
         }`}
       style={{
         left: x,
@@ -1587,11 +1579,11 @@ export function CanvasTile({
       {/* Title Bar acting as Drag Handle */}
       <div
         onMouseDown={handleDragStart}
-        className="flex items-center justify-between p-3.5 border-b border-white/5 cursor-grab active:cursor-grabbing select-none hover:bg-white/5 rounded-t-2xl flex-shrink-0"
+        className="flex items-center justify-between p-3.5 border-b border-border cursor-grab active:cursor-grabbing select-none hover:bg-foreground/5 rounded-t-2xl flex-shrink-0"
       >
         <div className="flex items-center gap-2 min-w-0">
           <Move size={12} className="text-primary theme-transition" />
-          <span className="text-[10px] font-extrabold text-white/90 truncate uppercase tracking-widest">{title}</span>
+          <span className="text-[10px] font-extrabold text-foreground truncate uppercase tracking-widest">{title}</span>
         </div>
 
         {type === "agent-chat" && (
@@ -1601,7 +1593,7 @@ export function CanvasTile({
               if (onClearChatHistory) onClearChatHistory();
               else window.dispatchEvent(new Event("decdo-clear-chat-history"));
             }}
-            className="flex items-center gap-1.5 text-[9px] font-bold text-white/40 hover:text-red-400 bg-white/5 hover:bg-red-500/10 border border-white/5 hover:border-red-500/20 px-2.5 py-1 rounded-lg transition-colors cursor-pointer"
+            className="flex items-center gap-1.5 text-[9px] font-bold text-muted-foreground hover:text-red-400 bg-foreground/5 hover:bg-red-500/10 border border-border hover:border-red-500/20 px-2.5 py-1 rounded-lg transition-colors cursor-pointer"
             title="Clear Chat History"
           >
             <Trash2 size={11} />

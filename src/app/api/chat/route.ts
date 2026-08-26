@@ -32,16 +32,15 @@ export async function POST(request: Request) {
       console.warn("Could not retrieve secure profile key for chat:", e);
     }
 
-    // In production: only use the user's own DB key — no env fallback.
-    // In local dev: fall back to GEMINI_API_KEY from .env.local for convenience.
-    const isDev = process.env.NODE_ENV !== "production";
-    const actualKey = decryptedDbKey || (isDev ? process.env.GEMINI_API_KEY : undefined);
-    if (!actualKey) {
+    // API key always comes from the user's DB row — no env fallback anywhere.
+    // Only API_KEY_ENCRYPTION_SECRET belongs in env vars.
+    if (!decryptedDbKey) {
       return NextResponse.json(
         { error: "Gemini API Key is missing. Please configure it in the Control Center drawer." },
         { status: 400 }
       );
     }
+    const actualKey = decryptedDbKey;
 
     // Direct AI Eisenhower Matrix Categorization Mode
     if (mode === "categorize_matrix") {
