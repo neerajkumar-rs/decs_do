@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect, useRef } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { Check, PanelLeftClose, PanelLeftOpen, ShieldCheck, Flame, Calendar, Music, LogOut, LogIn, BarChart2, Trash2 } from "lucide-react";
+import { Check, PanelLeftClose, PanelLeftOpen, ShieldCheck, Flame, Calendar, Music, LogOut, LogIn, BarChart2, Trash2, Sparkles, Lock } from "lucide-react";
 import { useTheme, ThemeType, themes } from "@/lib/theme-context";
 import { supabase } from "@/lib/supabase";
 import { calculateDuolingoStreak, formatLocalDate } from "@/lib/streak";
@@ -10,9 +10,10 @@ import { calculateDuolingoStreak, formatLocalDate } from "@/lib/streak";
 interface SettingsDrawerProps {
   isOpen: boolean;
   onToggle: () => void;
+  isDemo?: boolean;
 }
 
-export function SettingsDrawer({ isOpen, onToggle }: SettingsDrawerProps) {
+export function SettingsDrawer({ isOpen, onToggle, isDemo = false }: SettingsDrawerProps) {
   const { theme, accent, setTheme, setAccent } = useTheme();
 
   const [userId, setUserId] = useState<string | null>(null);
@@ -20,18 +21,11 @@ export function SettingsDrawer({ isOpen, onToggle }: SettingsDrawerProps) {
 
   const [cloudDisplayName, setCloudDisplayName] = useState<string | null>(null);
   const [clearedNotice, setClearedNotice] = useState(false);
-  const [streakClearedNotice, setStreakClearedNotice] = useState(false);
 
   const handleClearChatHistory = () => {
     window.dispatchEvent(new Event("decdo-clear-chat-history"));
     setClearedNotice(true);
     setTimeout(() => setClearedNotice(false), 2000);
-  };
-
-  const handleResetStreak = () => {
-    window.dispatchEvent(new Event("decdo-reset-focus-streak"));
-    setStreakClearedNotice(true);
-    setTimeout(() => setStreakClearedNotice(false), 2000);
   };
 
   // Gemini API Key configs
@@ -46,7 +40,12 @@ export function SettingsDrawer({ isOpen, onToggle }: SettingsDrawerProps) {
   useEffect(() => {
     const savedBio = localStorage.getItem("decdo-user-bio");
     if (savedBio) setUserBio(savedBio);
-  }, []);
+
+    if (isDemo) {
+      const demoKey = sessionStorage.getItem("decdo-demo-gemini-key") || "";
+      setGeminiKey(demoKey);
+    }
+  }, [isDemo]);
 
   // Bug #7: Close drawer with Escape key for standard UX
   useEffect(() => {
@@ -77,6 +76,9 @@ export function SettingsDrawer({ isOpen, onToggle }: SettingsDrawerProps) {
   };
 
   useEffect(() => {
+    // In demo mode: skip ALL Supabase auth listeners — no user data should leak into demo
+    if (isDemo) return;
+
     const { data: { subscription } } = supabase.auth.onAuthStateChange(async (event, session) => {
       const user = session?.user ?? null;
       setUserId(user?.id ?? null);
@@ -130,7 +132,12 @@ export function SettingsDrawer({ isOpen, onToggle }: SettingsDrawerProps) {
 
   const handleGeminiKeyChange = async (val: string) => {
     setGeminiKey(val);
-    // Debounce: only save after 800ms of inactivity
+    if (isDemo) {
+      sessionStorage.setItem("decdo-demo-gemini-key", val);
+      window.dispatchEvent(new CustomEvent("decdo-demo-gemini-key-updated", { detail: val }));
+      return;
+    }
+    // Debounce: only save after 800ms of inactivity for registered users
     if (geminiSaveTimer.current) clearTimeout(geminiSaveTimer.current);
     geminiSaveTimer.current = setTimeout(async () => {
       try {
@@ -150,6 +157,11 @@ export function SettingsDrawer({ isOpen, onToggle }: SettingsDrawerProps) {
   };
 
   const handleSignOut = async () => {
+    if (isDemo) {
+      sessionStorage.removeItem("decdo-demo-gemini-key");
+      window.dispatchEvent(new Event("decdo-exit-demo"));
+      return;
+    }
     await supabase.auth.signOut();
     setCloudDisplayName(null);
     localStorage.removeItem("decdo-tasks");
@@ -286,7 +298,12 @@ export function SettingsDrawer({ isOpen, onToggle }: SettingsDrawerProps) {
                 <h2 className="text-xl font-extrabold tracking-tight text-white uppercase">Control Center</h2>
                 <p className="text-[10px] text-white/40 uppercase font-bold tracking-wider mt-0.5">Workspace Management</p>
               </div>
-
+              <div className="flex items-center gap-2">
+                {isDemo && (
+                  <span className="text-[8px] font-black uppercase tracking-widest px-2 py-0.5 rounded-md bg-amber-500/20 border border-amber-400/30 text-amber-400">
+                    Demo
+                  </span>
+                )}
               <button
                 onClick={onToggle}
                 className="h-9 w-9 rounded-lg hover:bg-white/5 border border-white/5 hover:border-white/15 flex items-center justify-center cursor-pointer transition-colors text-white/60 hover:text-white"
@@ -294,13 +311,14 @@ export function SettingsDrawer({ isOpen, onToggle }: SettingsDrawerProps) {
               >
                 <PanelLeftClose size={18} />
               </button>
+              </div>
             </div>
 
             {/* Scrollable Center Content Area */}
             <div className="flex-1 overflow-y-auto scrollbar-none pr-1 py-4 flex flex-col gap-6">
 
               {/* SECTION 1: DASHBOARD, STREAK, AND GRAPH */}
-              <div className="flex flex-col gap-3.5 bg-black/20 border border-white/5 p-4 rounded-2xl">
+              <div className="relative overflow-hidden rounded-2xl bg-black/20 border border-white/5 p-4 flex flex-col gap-3.5 flex-shrink-0">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
                     <div className="h-8 w-8 rounded-lg bg-orange-500/10 border border-orange-500/20 flex items-center justify-center">
@@ -359,10 +377,26 @@ export function SettingsDrawer({ isOpen, onToggle }: SettingsDrawerProps) {
                     })}
                   </div>
                 </div>
+
+                {/* Demo Mode Opaque Layer: "Need Sign Up" */}
+                {isDemo && (
+                  <div
+                    onClick={() => {
+                      window.dispatchEvent(new CustomEvent("decdo-open-auth", { detail: { mode: "register" } }));
+                    }}
+                    className="absolute inset-0 z-20 bg-black/75 backdrop-blur-[2px] rounded-2xl flex flex-col items-center justify-center gap-1.5 cursor-pointer transition-all hover:bg-black/65 select-none"
+                    title="Click to sign up and unlock Focus Streaks"
+                  >
+                    <div className="px-3.5 py-1.5 rounded-full bg-orange-500/20 border border-orange-500/40 text-orange-300 font-bold text-xs flex items-center gap-1.5 shadow-md">
+                      <Lock size={13} />
+                      <span className="uppercase tracking-wider text-[11px] font-black">Need Sign Up</span>
+                    </div>
+                  </div>
+                )}
               </div>
 
               {/* SECTION 2: THEMES & COLOR PICKER */}
-              <div className="flex flex-col gap-3">
+              <div className="flex flex-col gap-3 flex-shrink-0">
                 <h3 className="text-xs font-extrabold text-muted-foreground uppercase tracking-wider">Appearance Themes</h3>
                 <div className="grid grid-cols-2 gap-2.5">
                   {(Object.keys(themes) as ThemeType[]).map((themeKey) => {
@@ -430,7 +464,7 @@ export function SettingsDrawer({ isOpen, onToggle }: SettingsDrawerProps) {
               </div>
 
               {/* SECTION 3: GEMINI API KEY */}
-              <div className="flex flex-col gap-3">
+              <div className="flex flex-col gap-3 flex-shrink-0">
                 <h3 className="text-xs font-extrabold text-muted-foreground uppercase tracking-wider">Gemini API Key</h3>
 
                 <div className="flex flex-col gap-2 bg-foreground/5 border border-border p-3 rounded-2xl">
@@ -471,7 +505,7 @@ export function SettingsDrawer({ isOpen, onToggle }: SettingsDrawerProps) {
               </div>
 
               {/* SECTION 4: PERSONAL BIO & AI MATRIX CONTEXT */}
-              <div className="flex flex-col gap-3">
+              <div className="flex flex-col gap-3 flex-shrink-0">
                 <h3 className="text-xs font-extrabold text-muted-foreground uppercase tracking-wider">AI Context & Priorities</h3>
 
                 <div className="bg-foreground/5 border border-border p-3 rounded-2xl flex flex-col gap-2">
@@ -493,30 +527,10 @@ export function SettingsDrawer({ isOpen, onToggle }: SettingsDrawerProps) {
               </div>
 
               {/* SECTION 5: DATA & HISTORY */}
-              <div className="flex flex-col gap-3">
+              <div className="flex flex-col gap-3 flex-shrink-0">
                 <h3 className="text-xs font-extrabold text-muted-foreground uppercase tracking-wider">Chat & Data</h3>
 
                 <div className="flex flex-col gap-2 bg-foreground/5 border border-border p-3 rounded-2xl">
-                  {/* Reset Streak Row */}
-                  <div className="flex items-center justify-between p-2 rounded-xl hover:bg-foreground/5 transition-colors border-b border-border pb-2">
-                    <div className="flex items-center gap-2.5">
-                      <div className="h-7 w-7 rounded-lg bg-orange-500/10 border border-orange-500/20 flex items-center justify-center">
-                        <Flame size={14} className="text-orange-500" />
-                      </div>
-                      <div>
-                        <span className="text-xs font-bold text-foreground block">Reset Streak Days</span>
-                        <span className="text-[9px] text-muted-foreground block">Wipe streak & restart count</span>
-                      </div>
-                    </div>
-
-                    <button
-                      onClick={handleResetStreak}
-                      className="px-2.5 py-1 bg-orange-500/10 hover:bg-orange-500/20 text-orange-400 border border-orange-500/20 text-[10px] font-bold uppercase rounded-lg transition-colors cursor-pointer"
-                    >
-                      {streakClearedNotice ? "Reset!" : "Reset"}
-                    </button>
-                  </div>
-
                   {/* Clear Chat Row */}
                   <div className="flex items-center justify-between p-2 rounded-xl hover:bg-foreground/5 transition-colors">
                     <div className="flex items-center gap-2.5">
@@ -569,11 +583,11 @@ export function SettingsDrawer({ isOpen, onToggle }: SettingsDrawerProps) {
                   </div>
                 </div>
 
-                {/* Log Out Action Button */}
+                {/* Log Out / Exit Demo Action Button */}
                 <button
                   onClick={handleSignOut}
                   className="h-8 w-8 rounded-lg hover:bg-foreground/5 border border-border flex items-center justify-center cursor-pointer transition-colors text-muted-foreground hover:text-foreground"
-                  title="Log Out"
+                  title={isDemo ? "Exit Demo to Landing Page" : "Log Out"}
                 >
                   <LogOut size={15} />
                 </button>

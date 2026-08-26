@@ -10,6 +10,9 @@ import {
   Flame, Sparkles, Loader2, KeyRound, Mail, Eye, EyeOff, Bot, 
   ArrowRight, LayoutGrid, Music, X, User as UserIcon, Hash, RotateCcw
 } from "lucide-react";
+import { MotionBackground } from "@/components/landing/motion-background";
+import { WidgetSlideshow } from "@/components/landing/widget-slideshow";
+import { LandingFooter } from "@/components/landing/landing-footer";
 
 export default function Home() {
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
@@ -17,8 +20,23 @@ export default function Home() {
 
   useEffect(() => {
     const handleToggleDrawer = () => setIsDrawerOpen(prev => !prev);
+    const handleOpenAuth = (e?: Event) => {
+      const customEvent = e as CustomEvent;
+      if (customEvent?.detail?.mode) setAuthMode(customEvent.detail.mode);
+      else setAuthMode("register");
+      setShowAuthModal(true);
+    };
+    const handleExitDemo = () => {
+      setIsDemoMode(false);
+    };
     window.addEventListener("decdo-toggle-settings-drawer", handleToggleDrawer);
-    return () => window.removeEventListener("decdo-toggle-settings-drawer", handleToggleDrawer);
+    window.addEventListener("decdo-open-auth", handleOpenAuth);
+    window.addEventListener("decdo-exit-demo", handleExitDemo);
+    return () => {
+      window.removeEventListener("decdo-toggle-settings-drawer", handleToggleDrawer);
+      window.removeEventListener("decdo-open-auth", handleOpenAuth);
+      window.removeEventListener("decdo-exit-demo", handleExitDemo);
+    };
   }, []);
 
   // Authentication State
@@ -26,6 +44,7 @@ export default function Home() {
   const [loading, setLoading] = useState(true);
   const [isResettingPassword, setIsResettingPassword] = useState(false);
   const [isSettingUpInvite, setIsSettingUpInvite] = useState(false);
+  const [isDemoMode, setIsDemoMode] = useState(false);
   
   // Auth Form State
   const [showAuthModal, setShowAuthModal] = useState(false);
@@ -130,8 +149,13 @@ export default function Home() {
           ensureUserProfile(session.user);
         }
       }
+      // Only show the loading spinner when there is an active session
+      // (so unauthenticated visitors go straight to the landing page)
       setLoading(false);
-    });
+    // If there is no invite/recovery hash and localStorage has no supabase token,
+    // skip the spinner immediately so new visitors never see "Initializing Workspace".
+    // The getSession promise above still resolves and will set loading=false anyway.
+    }).catch(() => setLoading(false));
 
     // Listen for auth state transitions
     const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
@@ -362,28 +386,93 @@ export default function Home() {
     }
   };
 
-  // 1. Loading State
+  // 1. Loading State — only shown when a user session exists (i.e. a logged-in user
+  //    is navigating to their workspace). New unauthenticated visitors will have
+  //    loading resolve to false almost instantly, skipping this entirely.
   if (loading) {
     return (
       <div className="flex h-screen w-screen bg-[#082326] items-center justify-center text-white relative overflow-hidden canvas-bg">
         <div className="flex flex-col items-center gap-3.5 z-10">
           <Loader2 size={38} className="text-primary animate-spin" />
-          <span className="text-xs font-black uppercase tracking-widest text-white/55">Initializing Workspace...</span>
+          <span className="text-xs font-black uppercase tracking-widest text-white/55">Launching Your Workspace...</span>
         </div>
       </div>
     );
   }
 
   // 2. Auth Gate / Professional Landing Page
+  if (!user && isDemoMode) {
+    // DEMO MODE: InfiniteCanvas renders its own DEMO watermark internally via isDemo prop.
+    // SettingsDrawer skips auth so no user data leaks in.
+    return (
+      <div className="flex h-screen w-screen bg-background text-white overflow-hidden font-sans theme-transition relative">
+        {/* Workspace with isDemo isolation */}
+        <SettingsDrawer isOpen={isDrawerOpen} onToggle={toggleDrawer} isDemo={true} />
+        <main className="flex-1 flex flex-col h-full overflow-hidden bg-background theme-transition relative z-10">
+          <InfiniteCanvas ref={canvasRef} isDemo={true} />
+        </main>
+        <FloatingChatInput
+          onSendCommand={handleSendCommand}
+          onStartTyping={() => canvasRef.current?.focusChatWidget()}
+        />
+
+        {/* Auth Modal (sign-up prompt from demo) */}
+        {showAuthModal && (
+          <div className="fixed inset-0 z-[300] flex items-center justify-center px-4 bg-black/40 backdrop-blur-md">
+            <div className="bg-[#0b2b2f] border border-white/10 shadow-2xl p-8 rounded-3xl w-full max-w-md flex flex-col gap-6 relative">
+              <button
+                onClick={() => { setShowAuthModal(false); resetFormState(); }}
+                className="absolute top-5 right-5 h-8 w-8 rounded-full bg-white/5 hover:bg-white/10 flex items-center justify-center cursor-pointer border border-white/5"
+              >
+                <X size={14} className="text-white/70" />
+              </button>
+              <div className="flex flex-col gap-1 border-b border-white/5 pb-4">
+                <h2 className="text-lg font-black uppercase tracking-wider text-white/95">Create Account</h2>
+                <p className="text-[11px] text-white/40 font-semibold">Save your workspace, sync across devices, and unlock all features.</p>
+              </div>
+              {errorMsg && <div className="bg-red-500/10 border border-red-500/20 text-red-400 p-3.5 rounded-xl text-[11px] font-semibold">{errorMsg}</div>}
+              <form onSubmit={handleAuthSubmit} className="flex flex-col gap-4">
+                <div className="flex flex-col gap-1.5">
+                  <label className="text-[10px] font-black text-white/40 uppercase tracking-widest pl-1">Email Address</label>
+                  <div className="relative flex items-center">
+                    <Mail size={13} className="absolute left-3 text-white/30" />
+                    <input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="name@example.com"
+                      className="w-full bg-black/25 border border-white/10 pl-9 pr-3 py-2.5 rounded-xl text-xs outline-none focus:border-primary/50 text-white placeholder-white/20 font-semibold" />
+                  </div>
+                </div>
+                <div className="flex flex-col gap-1.5">
+                  <label className="text-[10px] font-black text-white/40 uppercase tracking-widest pl-1">Password</label>
+                  <div className="relative flex items-center">
+                    <KeyRound size={13} className="absolute left-3 text-white/30" />
+                    <input type={showPassword ? "text" : "password"} required value={password} onChange={(e) => setPassword(e.target.value)} placeholder="••••••••"
+                      className="w-full bg-black/25 border border-white/10 pl-9 pr-10 py-2.5 rounded-xl text-xs outline-none focus:border-primary/50 text-white placeholder-white/20 font-semibold" />
+                    <button type="button" onClick={() => setShowPassword(!showPassword)} className="absolute right-3 text-white/30 hover:text-white/50 cursor-pointer">
+                      {showPassword ? <EyeOff size={13} /> : <Eye size={13} />}
+                    </button>
+                  </div>
+                </div>
+                <button type="submit" disabled={authLoading}
+                  className="w-full py-3.5 bg-primary text-primary-foreground font-black text-xs uppercase tracking-widest rounded-xl hover:bg-primary/95 transition-colors shadow-lg cursor-pointer disabled:opacity-50 flex items-center justify-center gap-2">
+                  {authLoading ? <><Loader2 size={13} className="animate-spin" /><span>Creating...</span></> : <span>Create Free Account</span>}
+                </button>
+                <p className="text-center text-[11px] text-white/40">
+                  Already have an account?{" "}
+                  <button type="button" onClick={() => setAuthMode("login")} className="text-primary hover:underline cursor-pointer font-bold">Sign In</button>
+                </p>
+              </form>
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+
   if (!user || isResettingPassword || isSettingUpInvite) {
     return (
       <div className="min-h-screen w-screen bg-[#082326] text-white relative overflow-x-hidden font-sans canvas-bg flex flex-col justify-between">
-        {/* Decorative Grid Lines */}
-        <div className="absolute inset-0 bg-[linear-gradient(to_right,rgba(255,255,255,0.025)_1px,transparent_1px),linear-gradient(to_bottom,rgba(255,255,255,0.025)_1px,transparent_1px)] bg-[size:35px_35px] pointer-events-none" />
-        
-        {/* Accent Glow Spots */}
-        <div className="absolute top-1/4 left-1/3 -translate-x-1/2 -translate-y-1/2 w-[500px] h-[500px] bg-primary/10 rounded-full blur-[140px] pointer-events-none" />
-        <div className="absolute bottom-1/4 right-1/3 translate-x-1/2 translate-y-1/2 w-[500px] h-[500px] bg-purple-500/10 rounded-full blur-[140px] pointer-events-none" />
+        {/* Animated Motion Graphic Background & Interactive Spotlight */}
+        <MotionBackground />
 
         {/* 1. Header Navigation */}
         <header className="w-full max-w-7xl mx-auto px-6 py-6 flex items-center justify-between z-10 relative">
@@ -444,77 +533,30 @@ export default function Home() {
               <span>Launch Workspace</span>
               <ArrowRight size={13} className="group-hover:translate-x-1 transition-transform" />
             </button>
+
+            <button
+              onClick={() => setIsDemoMode(true)}
+              className="px-8 py-3.5 bg-white/10 hover:bg-white/15 border border-white/20 hover:border-amber-400/50 text-xs font-black uppercase tracking-widest rounded-xl transition-all flex items-center justify-center gap-2 cursor-pointer group text-amber-300 hover:text-amber-200"
+            >
+              <Sparkles size={13} className="group-hover:animate-pulse" />
+              <span>Try Live Demo</span>
+            </button>
             
             <a 
-              href="#features" 
+              href="#showcase" 
               className="px-8 py-3.5 bg-white/5 border border-white/10 hover:border-white/20 text-xs font-bold uppercase tracking-wider rounded-xl transition-all flex items-center justify-center cursor-pointer"
             >
-              Explore Features
+              Explore Widgets
             </a>
-          </div>
-
-          {/* Interactive Workspace Preview Simulation */}
-          <div className="mt-16 w-full max-w-4xl rounded-2xl border border-white/10 bg-black/30 backdrop-blur-sm p-3 shadow-2xl relative">
-            <div className="absolute inset-0 bg-gradient-to-t from-[#082326] via-transparent to-transparent opacity-80 pointer-events-none rounded-2xl" />
-            
-            {/* Header controls bar */}
-            <div className="flex items-center justify-between border-b border-white/5 pb-2.5 mb-3 px-1.5">
-              <div className="flex items-center gap-1.5">
-                <span className="w-2.5 h-2.5 rounded-full bg-red-500/40" />
-                <span className="w-2.5 h-2.5 rounded-full bg-yellow-500/40" />
-                <span className="w-2.5 h-2.5 rounded-full bg-green-500/40" />
-              </div>
-              <span className="text-[10px] font-bold text-white/30 uppercase tracking-widest">decs.do/workspace</span>
-              <span className="w-4 h-4" />
-            </div>
-
-            {/* Mock Widgets Grid */}
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-left">
-              {/* Pomodoro Mock Widget */}
-              <div className="bg-white/5 border border-white/5 rounded-xl p-4 flex flex-col justify-between h-40">
-                <div className="flex items-center justify-between">
-                  <span className="text-[10px] font-black uppercase tracking-widest text-primary">Focus Timer</span>
-                  <Flame size={12} className="text-orange-500" />
-                </div>
-                <div className="text-3xl font-black text-center text-white/95 my-2">25:00</div>
-                <div className="w-full bg-white/10 h-1 rounded-full overflow-hidden">
-                  <div className="bg-primary h-full w-2/3" />
-                </div>
-              </div>
-
-              {/* Tasks Mock Widget */}
-              <div className="bg-white/5 border border-white/5 rounded-xl p-4 flex flex-col justify-between h-40">
-                <div className="flex items-center justify-between">
-                  <span className="text-[10px] font-black uppercase tracking-widest text-primary">Todo Matrix</span>
-                  <LayoutGrid size={12} className="text-white/40" />
-                </div>
-                <div className="flex flex-col gap-1.5 my-2">
-                  <div className="flex items-center gap-2 text-[11px] text-white/80">
-                    <span className="w-1.5 h-1.5 rounded-full bg-primary" />
-                    <span className="truncate">Design workspace layout</span>
-                  </div>
-                  <div className="flex items-center gap-2 text-[11px] text-white/80 opacity-50 line-through">
-                    <span className="w-1.5 h-1.5 rounded-full bg-white/20" />
-                    <span className="truncate">Submit quarterly reports</span>
-                  </div>
-                </div>
-              </div>
-
-              {/* AI Chat Mock Widget */}
-              <div className="bg-white/5 border border-white/5 rounded-xl p-4 flex flex-col justify-between h-40">
-                <div className="flex items-center justify-between">
-                  <span className="text-[10px] font-black uppercase tracking-widest text-primary">Workspace Agent</span>
-                  <Bot size={12} className="text-purple-500 animate-bounce" />
-                </div>
-                <div className="bg-white/5 p-2 rounded-lg text-[10px] text-white/70 italic mt-2">
-                  "I've linked your new task to the Focus Timer. Let's start focusing."
-                </div>
-              </div>
-            </div>
           </div>
         </main>
 
-        {/* 3. Features Section */}
+        {/* 3. Interactive Widget Showcase Slideshow */}
+        <div id="showcase" className="z-10 relative">
+          <WidgetSlideshow />
+        </div>
+
+        {/* 4. Features Section */}
         <section id="features" className="w-full max-w-7xl mx-auto px-6 py-20 z-10 relative border-t border-white/5">
           <div className="text-center mb-16">
             <h2 className="text-2xl font-black uppercase tracking-widest text-white/90">Engineered for Deep Flow</h2>
@@ -568,10 +610,8 @@ export default function Home() {
           </div>
         </section>
 
-        {/* 4. Footer */}
-        <footer className="w-full border-t border-white/5 py-8 text-center text-[10px] text-white/30 uppercase font-bold tracking-widest z-10 relative">
-          © {new Date().getFullYear()} DECS.DO. All rights secured via Supabase cloud database.
-        </footer>
+        {/* 5. Modern Footer */}
+        <LandingFooter />
 
         {/* 5. Authentication Overlay Modal */}
         {showAuthModal && (

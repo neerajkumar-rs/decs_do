@@ -69,7 +69,11 @@ export interface InfiniteCanvasRef {
   handleAgentCommand: (message: string) => void;
 }
 
-export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, {}>((props, ref) => {
+interface InfiniteCanvasProps {
+  isDemo?: boolean;
+}
+
+export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, InfiniteCanvasProps>(({ isDemo = false }, ref) => {
   const [pan, setPan] = useState({ x: 120, y: 100 });
   const [zoom, setZoom] = useState(1.0);
   const [isPanning, setIsPanning] = useState(false);
@@ -85,6 +89,14 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, {}>((props, ref) => 
     widgetsRef.current = widgets;
   }, [widgets]);
 
+  // Demo-mode default tasks (session-only, never persisted)
+  const DEMO_DEFAULT_TASKS: TodoTask[] = [
+    { id: "demo-1", text: "Set up your workspace layout", completed: false, urgent: true, important: true, pinned: true },
+    { id: "demo-2", text: "Try the AI assistant below", completed: false, urgent: true, important: false, pinned: false },
+    { id: "demo-3", text: "Explore the Pomodoro timer", completed: false, urgent: false, important: true, pinned: false },
+    { id: "demo-4", text: "Check out ambient music player", completed: false, urgent: false, important: false, pinned: false },
+  ];
+
   // Lifted States for Widgets
   const [messages, setMessages] = useState<Message[]>([
     {
@@ -94,8 +106,19 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, {}>((props, ref) => 
       timestamp: new Date()
     }
   ]);
-  const [todoTasks, setTodoTasks] = useState<TodoTask[]>([]);
+  const [todoTasks, setTodoTasks] = useState<TodoTask[]>(isDemo ? [
+    { id: "demo-1", text: "Set up your workspace layout", completed: false, urgent: true, important: true, pinned: true },
+    { id: "demo-2", text: "Try the AI assistant below", completed: false, urgent: true, important: false, pinned: false },
+    { id: "demo-3", text: "Explore the Pomodoro timer", completed: false, urgent: false, important: true, pinned: false },
+    { id: "demo-4", text: "Check out ambient music player", completed: false, urgent: false, important: false, pinned: false },
+  ] : []);
   const [pinnedLimitToast, setPinnedLimitToast] = useState(""); // Bug #5: notify user of pin limit
+  // Demo toast for blocked features
+  const [demoBlockToast, setDemoBlockToast] = useState("");
+  const showDemoToast = (msg: string) => {
+    setDemoBlockToast(msg);
+    setTimeout(() => setDemoBlockToast(""), 3500);
+  };
   const isInitialMount = useRef(true);
 
   const [userId, setUserId] = useState<string | null>(null);
@@ -232,6 +255,13 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, {}>((props, ref) => 
 
   // Handle auth state changes and initial session load
   useEffect(() => {
+    // In demo mode: skip ALL Supabase auth listeners and cloud sync.
+    // Mark as loaded immediately so the workspace renders without waiting.
+    if (isDemo) {
+      setIsCloudStateLoaded(true);
+      return;
+    }
+
     const { data: { subscription } } = supabase.auth.onAuthStateChange(async (_event, session) => {
       const user = session?.user ?? null;
       setUserId(user?.id ?? null);
@@ -256,7 +286,8 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, {}>((props, ref) => 
 
   // Listen to Pomo, Media, and Todo settings change events to push to Supabase
   useEffect(() => {
-    if (!userId || !isCloudStateLoaded) return;
+    // In demo mode: never sync settings to Supabase
+    if (isDemo || !userId || !isCloudStateLoaded) return;
 
     const handlePomoSettingsChange = () => {
       const stored = localStorage.getItem("decdo-pomo-settings");
@@ -344,32 +375,16 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, {}>((props, ref) => 
     const handleClearEvent = () => {
       handleClearChatHistory();
     };
-    const handleResetStreak = async () => {
-      const emptyStats: FocusStats = { streak: 0, lastActiveDate: "", dailyMinutes: {} };
-      localStorage.setItem("decdo-focus-stats", JSON.stringify(emptyStats));
-      window.dispatchEvent(new Event("decdo-stats-updated"));
-      if (userId) {
-        try {
-          await supabase
-            .from("user_profiles")
-            .update({ focus_stats: emptyStats, updated_at: new Date().toISOString() })
-            .eq("id", userId);
-        } catch (e) {
-          console.error("Error resetting focus stats:", e);
-        }
-      }
-    };
     window.addEventListener("decdo-clear-chat-history", handleClearEvent);
-    window.addEventListener("decdo-reset-focus-streak", handleResetStreak);
     return () => {
       window.removeEventListener("decdo-clear-chat-history", handleClearEvent);
-      window.removeEventListener("decdo-reset-focus-streak", handleResetStreak);
     };
   }, [handleClearChatHistory, userId]);
 
   // Sync custom media links to DB — registered independently of isCloudStateLoaded
   useEffect(() => {
-    if (!userId) return;
+    // In demo mode: never sync custom media links (block entirely)
+    if (isDemo || !userId) return;
     const handleSaveCustomMediaLinks = async (e: Event) => {
       const links = (e as CustomEvent).detail;
       localStorage.setItem("decdo-custom-media-links", JSON.stringify(links));
@@ -388,7 +403,7 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, {}>((props, ref) => 
 
   // Debounced Sync for chat messages to Supabase (waits until AI completes typing)
   useEffect(() => {
-    if (!userId || !isCloudStateLoaded) return;
+    if (isDemo || !userId || !isCloudStateLoaded) return;
     if (dbMessagesRef.current === messages) return;
 
     // Do not sync while any message is currently typing (streaming characters)
@@ -415,7 +430,8 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, {}>((props, ref) => 
 
   // Debounced Sync for tasks to Supabase & localStorage
   useEffect(() => {
-    if (!userId || !isCloudStateLoaded) return;
+    // In demo mode: tasks are session-only, never persisted anywhere
+    if (isDemo || !userId || !isCloudStateLoaded) return;
     if (dbTasksRef.current === todoTasks) return;
 
     localStorage.setItem("decdo-tasks", JSON.stringify(todoTasks));
@@ -441,7 +457,7 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, {}>((props, ref) => 
 
   // Debounced Sync for widgets positions to Supabase
   useEffect(() => {
-    if (!userId || !isCloudStateLoaded) return;
+    if (isDemo || !userId || !isCloudStateLoaded) return;
     if (widgets.length === 0) return;
     if (dbWidgetsRef.current === widgets) return;
 
@@ -501,22 +517,23 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, {}>((props, ref) => 
       // Calculate Duolingo streak dynamically based on daily minutes history
       const computed = calculateDuolingoStreak(stats.dailyMinutes);
       stats.streak = computed.streak;
-      stats.lastActiveDate = computed.lastActiveDate;
+      // In demo mode: streak feature is muted/disabled, never persist focus stats
+      if (!isDemo) {
+        localStorage.setItem("decdo-focus-stats", JSON.stringify(stats));
+        window.dispatchEvent(new Event("decdo-stats-updated"));
 
-      localStorage.setItem("decdo-focus-stats", JSON.stringify(stats));
-      window.dispatchEvent(new Event("decdo-stats-updated"));
-
-      if (userId) {
-        supabase
-          .from("user_profiles")
-          .update({ focus_stats: stats, updated_at: new Date().toISOString() })
-          .eq("id", userId)
-          .then(({ error }) => {
-            if (error) console.error("Error syncing focus stats:", error);
-          });
+        if (userId) {
+          supabase
+            .from("user_profiles")
+            .update({ focus_stats: stats, updated_at: new Date().toISOString() })
+            .eq("id", userId)
+            .then(({ error }) => {
+              if (error) console.error("Error syncing focus stats:", error);
+            });
+        }
       }
     }
-  }, [pomoState.completedCycles, userId]);
+  }, [pomoState.completedCycles, userId, isDemo]);
 
   // Auto-link first uncompleted task if activePomoTaskId is null
   useEffect(() => {
@@ -855,9 +872,6 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, {}>((props, ref) => 
               focusWidget("media-1");
             }
             break;
-          case "reset_focus_streak":
-            window.dispatchEvent(new Event("decdo-reset-focus-streak"));
-            break;
           case "update_user_bio":
             if (typeof action.bio === "string") {
               localStorage.setItem("decdo-user-bio", action.bio);
@@ -905,6 +919,8 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, {}>((props, ref) => 
     setMessages((prev) => {
       const recentMessages = prev.filter(m => m.id !== aiMsgId).slice(-15);
 
+      const demoKey = isDemo ? (sessionStorage.getItem("decdo-demo-gemini-key") || "") : undefined;
+
       supabase.auth.getSession().then(({ data: { session } }) => {
         fetch("/api/chat", {
           method: "POST",
@@ -915,6 +931,7 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, {}>((props, ref) => 
           body: JSON.stringify({
             messages: recentMessages,
             query: messageText,
+            clientApiKey: demoKey,
             todoTasks: todoTasks,
             pomodoroState: {
               mode: pomoState.mode,
@@ -1510,6 +1527,12 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, {}>((props, ref) => 
   };
 
   const handleAutoTagTasks = async () => {
+    // In demo mode: block AI tagging and prompt sign-up
+    if (isDemo) {
+      showDemoToast("✨ AI task tagging requires an account. Sign up to unlock!");
+      return;
+    }
+
     const uncompletedTasks = todoTasks.filter(t => !t.completed);
     if (uncompletedTasks.length === 0) return;
 
@@ -1518,6 +1541,8 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, {}>((props, ref) => 
     try {
       const sessionRes = await supabase.auth.getSession();
       const token = sessionRes.data.session?.access_token;
+
+      const demoKey = isDemo ? (sessionStorage.getItem("decdo-demo-gemini-key") || "") : undefined;
 
       const res = await fetch("/api/chat", {
         method: "POST",
@@ -1528,6 +1553,7 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, {}>((props, ref) => 
         body: JSON.stringify({
           mode: "categorize_matrix",
           userBio,
+          clientApiKey: demoKey,
           todoTasks: uncompletedTasks,
         }),
       });
@@ -1648,6 +1674,7 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, {}>((props, ref) => 
         }`}
       style={{ touchAction: "none" }}
     >
+
       {/* Dynamic Dotted Paper Grid Background */}
       <div
         className="absolute inset-0 pointer-events-none canvas-bg"
@@ -1685,6 +1712,7 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, {}>((props, ref) => 
               height={tileHeight}
               zoom={zoom}
               isFocused={widget.isFocused}
+              isDemo={isDemo}
               onMove={(x, y) => handleWidgetMove(widget.id, x, y)}
               onDragEnd={() => handleDragEnd(widget.id)}
               onResize={(w, h) => handleWidgetResize(widget.id, w, h)}
@@ -1802,6 +1830,13 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, {}>((props, ref) => 
       {pinnedLimitToast && (
         <div className="absolute bottom-24 left-1/2 -translate-x-1/2 bg-amber-500/20 border border-amber-400/40 text-amber-300 text-xs font-bold px-4 py-2 rounded-xl shadow-xl backdrop-blur-md pointer-events-none z-50 animate-pulse">
           ⭐ {pinnedLimitToast}
+        </div>
+      )}
+
+      {/* Demo feature-blocked toast */}
+      {demoBlockToast && (
+        <div className="absolute bottom-24 left-1/2 -translate-x-1/2 bg-primary/20 border border-primary/40 text-primary text-xs font-bold px-5 py-2.5 rounded-xl shadow-xl backdrop-blur-md pointer-events-none z-50">
+          {demoBlockToast}
         </div>
       )}
 

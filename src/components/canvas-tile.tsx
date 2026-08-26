@@ -32,7 +32,8 @@ import {
   Volume2,
   VolumeX,
   Music,
-  Trash2
+  Trash2,
+  Lock
 } from "lucide-react";
 
 interface Track {
@@ -127,6 +128,7 @@ interface CanvasTileProps {
     autoStartFocus: boolean
   ) => void;
   onClearChatHistory?: () => void;
+  isDemo?: boolean;
 }
 
 export function CanvasTile({
@@ -158,6 +160,7 @@ export function CanvasTile({
   onDeleteTodoTask,
   onDeleteAllTodoTasks,
   onClearChatHistory,
+  isDemo = false,
 }: CanvasTileProps) {
   const currentSize = "medium" as string;
 
@@ -1028,18 +1031,33 @@ export function CanvasTile({
           </div>
           <div className="flex items-center gap-2">
             {todoTasks.length > 0 && (
-              <button
-                onClick={async () => {
-                  setIsClassifying(true);
-                  await onAutoTagTasks?.();
-                  setIsClassifying(false);
-                }}
-                className="px-2 py-0.5 rounded border border-primary/30 bg-primary/10 text-primary font-extrabold hover:bg-primary/20 transition-all cursor-pointer text-[9px] uppercase tracking-wider flex items-center gap-1"
-                title="Re-run AI Task Categorization using your Personal Bio context"
-              >
-                <Sparkles size={10} className="animate-pulse" />
-                <span>AI Tag</span>
-              </button>
+              isDemo ? (
+                // In demo mode: AI Tag is locked — click to open sign-up modal
+                <button
+                  onClick={() => {
+                    window.dispatchEvent(new CustomEvent("decdo-open-auth", { detail: { mode: "register" } }));
+                  }}
+                  className="px-2 py-0.5 rounded border border-purple-500/30 bg-purple-500/10 text-purple-300 font-extrabold hover:bg-purple-500/20 transition-all cursor-pointer text-[9px] uppercase tracking-wider flex items-center gap-1 group shadow-sm active:scale-95"
+                  title="AI Task Tagging requires an account — Click to sign up"
+                >
+                  <Sparkles size={10} className="text-purple-400" />
+                  <span>AI Tag</span>
+                  <Lock size={9} className="text-purple-400 ml-0.5" />
+                </button>
+              ) : (
+                <button
+                  onClick={async () => {
+                    setIsClassifying(true);
+                    await onAutoTagTasks?.();
+                    setIsClassifying(false);
+                  }}
+                  className="px-2 py-0.5 rounded border border-primary/30 bg-primary/10 text-primary font-extrabold hover:bg-primary/20 transition-all cursor-pointer text-[9px] uppercase tracking-wider flex items-center gap-1"
+                  title="Re-run AI Task Categorization using your Personal Bio context"
+                >
+                  <Sparkles size={10} className="animate-pulse" />
+                  <span>AI Tag</span>
+                </button>
+              )
             )}
             <span className="text-primary font-bold">Total: {todoTasks.length} Tasks</span>
             {todoTasks.length > 0 && (
@@ -1342,6 +1360,22 @@ export function CanvasTile({
     return (
       <div className="flex flex-col h-full text-foreground min-h-0 select-none gap-2">
         {/* Personalized Custom Link Input Bar */}
+        {isDemo ? (
+          // In demo mode: custom track adding is locked
+          <button
+            onClick={() => {
+              window.dispatchEvent(new CustomEvent("decdo-open-auth", { detail: { mode: "register" } }));
+            }}
+            className="flex items-center gap-2 bg-white/5 hover:bg-white/10 border border-white/10 hover:border-white/20 px-3 py-1.5 rounded-lg flex-shrink-0 cursor-pointer transition-colors text-left"
+            title="Custom tracks require an account — Click to sign up"
+          >
+            <Music size={12} className="text-white/40 shrink-0" />
+            <span className="text-[11px] text-white/50 font-semibold flex-1">Custom tracks require an account</span>
+            <span className="text-[9px] font-black text-amber-300 uppercase tracking-wider border border-amber-400/30 bg-amber-500/15 px-2 py-0.5 rounded-md flex items-center gap-1">
+              <Lock size={9} /> Need Sign Up
+            </span>
+          </button>
+        ) : (
         <div className="flex items-center gap-1.5 bg-foreground/10 border border-border px-2 py-1 rounded-lg flex-shrink-0">
           <input
             type="text"
@@ -1378,6 +1412,7 @@ export function CanvasTile({
             </>
           )}
         </div>
+        )}
 
         {/* Bug #4: Error feedback for invalid URL input */}
         {customUrlError && (

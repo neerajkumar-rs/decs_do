@@ -4,48 +4,52 @@ import { decrypt } from "@/lib/encryption";
 
 export async function POST(request: Request) {
   try {
-    // Require authentication — no anonymous chat API access
+    const { messages, query, todoTasks = [], pomodoroState, mode, userBio, clientApiKey } = await request.json();
+
     const user = await getAuthenticatedUser(request);
-    if (!user) {
-      return NextResponse.json(
-        { error: "Authentication required to use the AI assistant." },
-        { status: 401 }
-      );
-    }
+    let actualKey = "";
 
-    const { messages, query, todoTasks = [], pomodoroState, mode, userBio } = await request.json();
-
-    let decryptedDbKey = "";
-    try {
-      const authHeader = request.headers.get("Authorization");
-      const token = authHeader?.split(" ")[1];
-      const supabase = getSupabaseServerClient(token);
-      const { data } = await supabase
-        .from("user_profiles")
-        .select("gemini_key")
-        .eq("id", user.id)
-        .single();
-      if (data?.gemini_key) {
-        decryptedDbKey = decrypt(data.gemini_key) ?? "";
+    if (user) {
+      // Authenticated user: retrieve and decrypt their secure key from database
+      try {
+        const authHeader = request.headers.get("Authorization");
+        const token = authHeader?.split(" ")[1];
+        const supabase = getSupabaseServerClient(token);
+        const { data } = await supabase
+          .from("user_profiles")
+          .select("gemini_key")
+          .eq("id", user.id)
+          .single();
+        if (data?.gemini_key) {
+          actualKey = decrypt(data.gemini_key) ?? "";
+        }
+      } catch (e) {
+        console.warn("Could not retrieve secure profile key for chat:", e);
       }
-    } catch (e) {
-      console.warn("Could not retrieve secure profile key for chat:", e);
+    } else {
+      // Demo / unauthenticated user: use client-supplied temporary session key
+      if (typeof clientApiKey === "string" && clientApiKey.trim()) {
+        actualKey = clientApiKey.trim();
+      }
     }
 
-    // API key always comes from the user's DB row — no env fallback anywhere.
-    // Only API_KEY_ENCRYPTION_SECRET belongs in env vars.
-    if (!decryptedDbKey) {
+    if (!actualKey) {
+      if (!user) {
+        return NextResponse.json(
+          { error: "Please enter your Gemini API Key in the Control Center drawer to use the AI assistant in demo mode." },
+          { status: 400 }
+        );
+      }
       return NextResponse.json(
         { error: "Gemini API Key is missing. Please configure it in the Control Center drawer." },
         { status: 400 }
       );
     }
-    const actualKey = decryptedDbKey;
 
     // Direct AI Eisenhower Matrix Categorization Mode
     if (mode === "categorize_matrix") {
       let bioContext = userBio;
-      if (!bioContext) {
+      if (!bioContext && user) {
         try {
           const authHeader = request.headers.get("Authorization");
           const token = authHeader?.split(" ")[1];
@@ -179,8 +183,7 @@ Available Actions:
 24. { "type": "set_theme", "theme": "teal" | "blue" | "lavender" | "green" } : Set the workspace style theme
 25. { "type": "set_accent", "accent": "string" } : Set accent color (hex code like #ff0055)
 26. { "type": "clear_chat_history" } : Clear all conversation/chat history
-27. { "type": "reset_focus_streak" } : Reset focus streak counter
-28. { "type": "update_user_bio", "bio": "string" } : Update the user's personal role & bio context for AI task prioritization
+27. { "type": "update_user_bio", "bio": "string" } : Update the user's personal role & bio context for AI task prioritization
 
 Current Workspace Context:
 --- Active Todo Tasks ---
