@@ -887,6 +887,7 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, InfiniteCanvasProps>
           case "ai_prioritize_tasks":
             await handleAutoTagTasks();
             focusWidget("todo-1");
+            window.dispatchEvent(new CustomEvent("decdo-set-todo-view", { detail: "matrix" }));
             break;
           case "add_custom_media_link":
             if (action.url) {
@@ -1608,14 +1609,48 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, InfiniteCanvasProps>
   };
 
   const handleAutoTagTasks = async () => {
-    // In demo mode: block AI tagging and prompt sign-up
-    if (isDemo) {
-      showDemoToast("✨ AI task tagging requires an account. Sign up to unlock!");
-      return;
-    }
-
     const uncompletedTasks = todoTasks.filter(t => !t.completed);
     if (uncompletedTasks.length === 0) return;
+
+    // In demo mode: execute dummy/heuristic Eisenhower classification for preview
+    if (isDemo) {
+      await new Promise(resolve => setTimeout(resolve, 600));
+
+      const chatText = messages.map(m => m.text).join("\n").toLowerCase();
+      setTodoTasks((prev) => prev.map((task, idx) => {
+        if (task.completed) return task;
+
+        const text = task.text.toLowerCase();
+        let urgent = task.urgent;
+        let important = task.important;
+
+        const isMentionedInChat = chatText.includes(text.substring(0, Math.min(10, text.length)));
+        const chatHasUrgentKey = chatText.includes("urgent") || chatText.includes("asap") || chatText.includes("today") || chatText.includes("now") || chatText.includes("deadline");
+
+        if (text.includes("asap") || text.includes("urgent") || text.includes("today") || text.includes("now") || (isMentionedInChat && chatHasUrgentKey)) {
+          urgent = true;
+        } else if (text.includes("later") || text.includes("whenever") || text.includes("maybe")) {
+          urgent = false;
+        }
+
+        if (text.includes("important") || text.includes("critical") || text.includes("priority") || text.includes("key") || text.includes("exam") || text.includes("work") || isMentionedInChat) {
+          important = true;
+        }
+
+        // If no keywords matched, assign balanced distribution across quadrants so the demo matrix looks great
+        if (!urgent && !important) {
+          if (idx % 4 === 0) { urgent = true; important = true; }
+          else if (idx % 4 === 1) { urgent = false; important = true; }
+          else if (idx % 4 === 2) { urgent = true; important = false; }
+          else { urgent = false; important = false; }
+        }
+
+        return { ...task, urgent, important };
+      }));
+
+      showDemoToast("✨ Demo Mode: Tasks auto-tagged with sample Eisenhower priorities! Sign up for full Gemini AI reasoning.");
+      return;
+    }
 
     const userBio = localStorage.getItem("decdo-user-bio") || "";
 
