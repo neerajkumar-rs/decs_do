@@ -256,14 +256,23 @@ export function CanvasTile({
       }
     };
 
+    const handleSetTodoView = (e: Event) => {
+      const view = (e as CustomEvent).detail;
+      if (view === "list" || view === "matrix") {
+        setTodoView(view);
+      }
+    };
+
     window.addEventListener("decdo-pomo-animation-change", handleAnimChange);
     window.addEventListener("decdo-media-settings-reloaded", reloadMediaSettings);
     window.addEventListener("decdo-todo-settings-reloaded", reloadTodoSettings);
+    window.addEventListener("decdo-set-todo-view", handleSetTodoView);
 
     return () => {
       window.removeEventListener("decdo-pomo-animation-change", handleAnimChange);
       window.removeEventListener("decdo-media-settings-reloaded", reloadMediaSettings);
       window.removeEventListener("decdo-todo-settings-reloaded", reloadTodoSettings);
+      window.removeEventListener("decdo-set-todo-view", handleSetTodoView);
     };
   }, []);
   const [isDraggingLocal, setIsDraggingLocal] = useState(false);
@@ -1171,35 +1180,34 @@ export function CanvasTile({
             </button>
           </div>
           <div className="flex items-center gap-2">
-            {todoTasks.length > 0 && (
-              isDemo ? (
-                // In demo mode: AI Tag is locked — click to open sign-up modal
-                <button
-                  onClick={() => {
-                    window.dispatchEvent(new CustomEvent("decdo-open-auth", { detail: { mode: "register" } }));
-                  }}
-                  className="px-2 py-0.5 rounded border border-purple-500/30 bg-purple-500/10 text-purple-300 font-extrabold hover:bg-purple-500/20 transition-all cursor-pointer text-[9px] uppercase tracking-wider flex items-center gap-1 group shadow-sm active:scale-95"
-                  title="AI Task Tagging requires an account — Click to sign up"
-                >
-                  <Sparkles size={10} className="text-purple-400" />
-                  <span>AI Tag</span>
-                  <Lock size={9} className="text-purple-400 ml-0.5" />
-                </button>
-              ) : (
-                <button
-                  onClick={async () => {
-                    setIsClassifying(true);
-                    await onAutoTagTasks?.();
-                    setIsClassifying(false);
-                  }}
-                  className="px-2 py-0.5 rounded border border-primary/30 bg-primary/10 text-primary font-extrabold hover:bg-primary/20 transition-all cursor-pointer text-[9px] uppercase tracking-wider flex items-center gap-1"
-                  title="Re-run AI Task Categorization using your Personal Bio context"
-                >
-                  <Sparkles size={10} className="animate-pulse" />
-                  <span>AI Tag</span>
-                </button>
-              )
-            )}
+            {/* AI Tag Button - ALWAYS visible in both demo and registered modes */}
+            <button
+              onClick={async () => {
+                if (todoTasks.length === 0 || isClassifying) return;
+                setIsClassifying(true);
+                await onAutoTagTasks?.();
+                setIsClassifying(false);
+                setTodoView("matrix");
+              }}
+              disabled={todoTasks.length === 0 || isClassifying}
+              className={`px-2 py-0.5 rounded border transition-all text-[9px] uppercase tracking-wider flex items-center gap-1 font-extrabold select-none ${
+                todoTasks.length === 0
+                  ? "border-border/40 bg-foreground/5 text-muted-foreground/40 cursor-not-allowed opacity-50"
+                  : isDemo
+                  ? "border-primary/30 bg-primary/10 text-primary hover:bg-primary/20 cursor-pointer active:scale-95 shadow-sm"
+                  : "border-primary/30 bg-primary/10 text-primary hover:bg-primary/20 cursor-pointer active:scale-95 shadow-sm"
+              }`}
+              title={
+                todoTasks.length === 0
+                  ? "Add tasks first to categorize with AI"
+                  : isDemo
+                  ? "AI Task Categorization (Demo Preview)"
+                  : "Re-run AI Task Categorization using your Personal Bio context"
+              }
+            >
+              <Sparkles size={10} className={todoTasks.length > 0 && !isClassifying ? "animate-pulse" : ""} />
+              <span>AI Tag</span>
+            </button>
             <span className="text-primary font-bold">Total: {todoTasks.length} Tasks</span>
             {todoTasks.length > 0 && (
               <button
