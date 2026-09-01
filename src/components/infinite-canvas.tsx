@@ -1609,6 +1609,12 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, InfiniteCanvasProps>
   };
 
   const handleAutoTagTasks = async () => {
+    // In demo mode: block AI tagging and prompt sign-up
+    if (isDemo) {
+      showDemoToast("✨ AI task tagging requires an account. Sign up to unlock!");
+      return;
+    }
+
     const uncompletedTasks = todoTasks.filter(t => !t.completed);
     if (uncompletedTasks.length === 0) return;
 
