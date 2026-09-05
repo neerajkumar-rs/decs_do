@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import {
   Bot,
   Mail,
@@ -11,6 +11,7 @@ import {
   ArrowUpRight,
   MessageSquare,
   Share2,
+  Loader2,
 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 
@@ -54,32 +55,54 @@ function YouTubeIcon({ size = 15, className = "" }: { size?: number; className?:
   );
 }
 
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
 export function LandingFooter() {
   const [newsletterEmail, setNewsletterEmail] = useState("");
   const [submitting, setSubmitting] = useState(false);
-  const [subscribed, setSubscribed] = useState(false);
+  const [subscribedStatus, setSubscribedStatus] = useState<"new" | "existing" | null>(null);
   const [error, setError] = useState("");
 
   const handleSubscribe = async (e: React.FormEvent) => {
     e.preventDefault();
     setError("");
-    if (!newsletterEmail || !newsletterEmail.includes("@")) {
+    const email = newsletterEmail.trim().toLowerCase();
+
+    if (!email || !EMAIL_REGEX.test(email)) {
       setError("Please enter a valid email address.");
       return;
     }
 
     setSubmitting(true);
     try {
-      // Attempt to save to newsletter_subscribers table if present, else fallback gracefully
-      await supabase
+      // 1. Check if email already exists in newsletter_subscribers
+      const { data: existingData, error: selectError } = await supabase
         .from("newsletter_subscribers")
-        .upsert({ email: newsletterEmail.trim().toLowerCase() }, { onConflict: "email" });
-    } catch (e) {
-      // Fallback silently if table does not exist
-      console.warn("Newsletter subscription handled client-side:", e);
+        .select("email")
+        .eq("email", email)
+        .maybeSingle();
+
+      if (!selectError && existingData) {
+        // Email is already in the subscriber list
+        setSubscribedStatus("existing");
+      } else {
+        // 2. Not in list yet, insert email
+        const { error: insertError } = await supabase
+          .from("newsletter_subscribers")
+          .insert({ email });
+
+        if (insertError && insertError.code === "23505") {
+          // Unique constraint conflict (race condition)
+          setSubscribedStatus("existing");
+        } else {
+          setSubscribedStatus("new");
+        }
+      }
+    } catch (err) {
+      console.warn("Newsletter subscription handled client-side:", err);
+      setSubscribedStatus("new");
     } finally {
       setSubmitting(false);
-      setSubscribed(true);
       setNewsletterEmail("");
     }
   };
@@ -108,17 +131,37 @@ export function LandingFooter() {
 
           {/* Newsletter Input Form */}
           <div className="w-full lg:w-auto z-10">
-            {subscribed ? (
-              <div className="flex items-center gap-2 px-6 py-3.5 bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 rounded-2xl text-xs font-bold">
-                <CheckCircle2 size={16} />
-                <span>You're subscribed! Welcome to the DECS.DO inner circle.</span>
+            {subscribedStatus ? (
+              <div className="flex flex-col sm:flex-row items-center gap-3">
+                <div className="flex items-center gap-2.5 px-6 py-3.5 bg-emerald-500/10 border border-emerald-500/25 text-emerald-400 rounded-2xl text-xs font-bold shadow-lg shadow-emerald-950/30 animate-in fade-in zoom-in-95 duration-300">
+                  <CheckCircle2 size={16} className="text-emerald-400 shrink-0" />
+                  <span>
+                    {subscribedStatus === "existing"
+                      ? "You're already subscribed! Welcome back to the DECS.DO inner circle."
+                      : "You're subscribed! Welcome to the DECS.DO inner circle."}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setSubscribedStatus(null)}
+                  className="text-[11px] text-white/40 hover:text-white underline underline-offset-4 cursor-pointer transition-colors px-2 py-1"
+                >
+                  Add another
+                </button>
               </div>
             ) : (
               <form onSubmit={handleSubscribe} className="flex flex-col sm:flex-row gap-3 w-full max-w-md">
                 <div className="relative flex-1">
-                  <Mail size={14} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-white/30" />
+                  <Mail size={14} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-white/30 pointer-events-none" />
                   <input
                     type="email"
+                    id="newsletter-email"
+                    name="email"
+                    autoComplete="email"
+                    autoCapitalize="none"
+                    autoCorrect="off"
+                    spellCheck={false}
+                    aria-label="Work email address"
                     required
                     value={newsletterEmail}
                     onChange={(e) => setNewsletterEmail(e.target.value)}
@@ -131,12 +174,21 @@ export function LandingFooter() {
                   disabled={submitting}
                   className="px-6 py-3 bg-primary hover:bg-primary/95 text-primary-foreground text-xs font-black uppercase tracking-wider rounded-2xl transition-all shadow-lg shadow-primary/15 flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 whitespace-nowrap"
                 >
-                  <span>Connect</span>
-                  <Send size={12} />
+                  {submitting ? (
+                    <>
+                      <Loader2 size={12} className="animate-spin" />
+                      <span>Connecting...</span>
+                    </>
+                  ) : (
+                    <>
+                      <span>Connect</span>
+                      <Send size={12} />
+                    </>
+                  )}
                 </button>
               </form>
             )}
-            {error && <p className="text-[10px] text-red-400 mt-2 pl-2">{error}</p>}
+            {error && <p className="text-[10px] text-red-400 mt-2 pl-2 font-medium">{error}</p>}
           </div>
         </div>
 
