@@ -57,9 +57,9 @@ export default function Home() {
   const [successMsg, setSuccessMsg] = useState("");
   const [authLoading, setAuthLoading] = useState(false);
 
-  // OTP-specific state
+  // OTP-specific state (Supabase standard 6-digit email OTP)
   const [otpEmail, setOtpEmail] = useState("");
-  const [otp, setOtp] = useState(["", "", "", "", "", "", "", ""]);
+  const [otp, setOtp] = useState(["", "", "", "", "", ""]);
   const [otpResendCooldown, setOtpResendCooldown] = useState(0);
   const otpInputRefs = useRef<(HTMLInputElement | null)[]>([]);
 
@@ -70,7 +70,7 @@ export default function Home() {
     setErrorMsg("");
     setSuccessMsg("");
     setShowPassword(false);
-    setOtp(["", "", "", "", "", "", "", ""]);
+    setOtp(["", "", "", "", "", ""]);
     setOtpEmail("");
   };
 
@@ -88,7 +88,7 @@ export default function Home() {
     newOtp[index] = digit;
     setOtp(newOtp);
     // Auto-focus next box
-    if (digit && index < 7) {
+    if (digit && index < 5) {
       otpInputRefs.current[index + 1]?.focus();
     }
   };
@@ -101,22 +101,41 @@ export default function Home() {
 
   const handleOtpPaste = (e: React.ClipboardEvent<HTMLInputElement>) => {
     e.preventDefault();
-    const pasted = e.clipboardData.getData("text").replace(/\D/g, "").slice(0, 8);
+    const pasted = e.clipboardData.getData("text").replace(/\D/g, "").slice(0, 6);
     const newOtp = [...otp];
-    for (let i = 0; i < 8; i++) newOtp[i] = pasted[i] ?? "";
+    for (let i = 0; i < 6; i++) newOtp[i] = pasted[i] ?? "";
     setOtp(newOtp);
     // Focus last filled box
-    const lastIndex = Math.min(pasted.length, 7);
+    const lastIndex = Math.min(pasted.length, 5);
     otpInputRefs.current[lastIndex]?.focus();
   };
 
   useEffect(() => {
-    // Check URL hash for invitation or recovery indicators
+    // Check URL hash and query params for auth redirects, verification, or errors
     const hash = typeof window !== "undefined" ? window.location.hash : "";
     const isInvite = hash.includes("type=invite");
     const isRecovery = hash.includes("type=recovery");
+    const isSignupConfirm = hash.includes("type=signup");
     // Use a ref so the auth listener closure can see updates after setup completes
     const inviteActiveRef = { current: isInvite };
+
+    // Gracefully catch auth errors in URL (e.g. expired confirmation links or invalid tokens)
+    if (typeof window !== "undefined") {
+      const searchParams = new URLSearchParams(window.location.search);
+      const hashParams = hash.startsWith("#") ? new URLSearchParams(hash.substring(1)) : null;
+      const urlError = searchParams.get("error_description") || hashParams?.get("error_description") || searchParams.get("error") || hashParams?.get("error_code");
+
+      if (urlError) {
+        window.history.replaceState(null, "", window.location.pathname);
+        const friendlyMsg = decodeURIComponent(urlError.replace(/\+/g, " "));
+        setErrorMsg(
+          friendlyMsg.toLowerCase().includes("expired")
+            ? "Your email verification or reset link has expired. Please sign in or request a new one."
+            : friendlyMsg
+        );
+        setShowAuthModal(true);
+      }
+    }
 
     const ensureUserProfile = async (activeUser: User) => {
       try {
@@ -147,6 +166,10 @@ export default function Home() {
         setUser(session?.user ?? null);
         if (session?.user) {
           ensureUserProfile(session.user);
+          // If returning from an email verification link, clean up hash tokens from the URL bar
+          if (typeof window !== "undefined" && (isSignupConfirm || hash.includes("access_token="))) {
+            window.history.replaceState(null, "", window.location.pathname);
+          }
         }
       }
       // Only show the loading spinner when there is an active session
@@ -175,6 +198,9 @@ export default function Home() {
         // Only create/sync profile on actual sign-in, not on token refresh etc.
         if (event === "SIGNED_IN" && session?.user) {
           ensureUserProfile(session.user);
+          if (typeof window !== "undefined" && window.location.hash.includes("access_token=")) {
+            window.history.replaceState(null, "", window.location.pathname);
+          }
         }
       }
     });
@@ -225,7 +251,7 @@ export default function Home() {
           email: cleanEmail, 
           password,
           options: {
-            emailRedirectTo: window.location.origin,
+            emailRedirectTo: `${window.location.origin}/auth/callback`,
             data: {
               display_name: displayName.trim()
             }
@@ -253,7 +279,7 @@ export default function Home() {
       } else if (authMode === "forgot") {
         // Always send the reset email (don't reveal if email is registered — security)
         const { error } = await supabase.auth.resetPasswordForEmail(cleanEmail, {
-          redirectTo: window.location.origin,
+          redirectTo: `${window.location.origin}/auth/callback`,
         });
 
         if (error) throw error;
@@ -283,8 +309,8 @@ export default function Home() {
         }, 1200);
       } else if (authMode === "otp_verify") {
         const token = otp.join("");
-        if (token.length < 8) {
-          setErrorMsg("Please enter all 8 digits of the code.");
+        if (token.length < 6) {
+          setErrorMsg("Please enter all 6 digits of the code.");
           setAuthLoading(false);
           return;
         }
@@ -310,6 +336,11 @@ export default function Home() {
         });
 
         if (error) throw error;
+
+        // Clear hash from url so refresh does not re-trigger reset
+        if (typeof window !== "undefined") {
+          window.history.replaceState(null, "", window.location.pathname);
+        }
 
         setSuccessMsg("Password updated! Signing you out so you can log in with your new password...");
         setTimeout(async () => {
@@ -733,7 +764,7 @@ export default function Home() {
                   <div className="flex flex-col items-center gap-5 py-2">
                     <div className="flex items-center gap-2 text-[10px] font-black text-white/40 uppercase tracking-widest">
                       <Hash size={11} />
-                      <span>Enter 8-Digit Code</span>
+                      <span>Enter 6-Digit Code</span>
                     </div>
                     <div className="flex gap-2.5">
                       {otp.map((digit, i) => (
