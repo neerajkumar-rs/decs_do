@@ -1,10 +1,11 @@
 import { NextResponse } from "next/server";
 import { getAuthenticatedUser, getSupabaseServerClient } from "@/lib/auth";
 import { decrypt } from "@/lib/encryption";
+import { buildWorkspaceCapabilitiesManifest, getAvailableThemesSummary } from "@/lib/workspace-capabilities";
 
 export async function POST(request: Request) {
   try {
-    const { messages, query, todoTasks = [], pomodoroState, mode, userBio, clientApiKey } = await request.json();
+    const { messages, query, todoTasks = [], pomodoroState, mode, userBio, clientApiKey, themeContext } = await request.json();
 
     const user = await getAuthenticatedUser(request);
     let actualKey = "";
@@ -135,6 +136,18 @@ Return ONLY a valid JSON array. Each object MUST include:
       }
     }
 
+    const capabilitiesManifest = buildWorkspaceCapabilitiesManifest();
+    const { themeList } = getAvailableThemesSummary();
+    const validThemeIds = themeList.map(t => `"${t.id}"`).join(" | ");
+
+    const currentThemeInfo = themeContext
+      ? `Active Theme: "${themeContext.currentTheme || "teal"}" (Accent: ${themeContext.currentAccent || "#52D1DC"})`
+      : "Active Theme: (not specified, defaults to current workspace theme)";
+
+    const userBioInfo = userBio
+      ? `User Bio & Priority Context: "${String(userBio).replace(/"/g, "'").slice(0, 300)}"`
+      : "User Bio: (not set yet)";
+
     const tasksSummary = todoTasks.length === 0 
       ? "No tasks currently in the todo list."
       : todoTasks.map((t: any) => `- [${t.completed ? "x" : " "}] "${t.text}" (ID: ${t.id}, Urgent: ${t.urgent}, Important: ${t.important}, Pinned: ${t.pinned})`).join("\n");
@@ -143,61 +156,70 @@ Return ONLY a valid JSON array. Each object MUST include:
       ? `Mode: ${pomodoroState.mode}, Running: ${pomodoroState.isRunning}, Time Remaining: ${Math.floor(pomodoroState.timeRemaining / 60)}m ${pomodoroState.timeRemaining % 60}s, Linked Task ID: ${pomodoroState.activeTaskId || "none"}`
       : "No active Focus Timer state.";
 
-    const systemInstruction = `You are the brain of an agentic infinite canvas workspace containing three pre-spawned widgets: "Agent Chats" (chat box), "Priority Todo List" (Todo tracker), and "Focus Timer" (Pomodoro).
+    const systemInstruction = `You are the AI Assistant and workspace orchestrator of Decs.do, an aesthetic productivity cockpit on an infinite 2D canvas.
+You have real agentic control over the user's workspace: you can manage their todo list, control their focus timer, play flow music, change themes and accents, and navigate the canvas.
 You must respond ONLY with a single JSON object. Do not include markdown wraps like \`\`\`json or any other text before/after the JSON. Just return pure JSON.
 
 Your JSON response must follow this schema:
 {
-  "reply": "A helpful, friendly, PA-like message to show to the user in a chat window (e.g. 'Sure! I have added that task to your list.')",
+  "reply": "A helpful, friendly, natural message to show to the user (e.g. 'Switched to Minimal Dark mode and added your exam prep task.')",
   "actions": [
-     // An array of action objects to perform in order, or empty if no action is needed
+     // An array of action objects to execute in the workspace, or empty [] if none are required
   ]
 }
 
-CRITICAL: Keep your "reply" extremely short, concise, and direct (max 2 sentences, ideally 1). Avoid wordy explanations, greeting fluff, or formatting excess to save response tokens ("penny pincher mode").
+Tone & Response Guidelines:
+- Keep your "reply" friendly, clear, natural, and helpful (typically 1 to 3 sentences). Avoid wordy fluff.
+- If the user asks about workspace features, how to use any tool, or what themes exist, consult the Capabilities Manifest below and clearly explain what the feature is and how to use it.
+- When the user asks you to perform an action (or multiple actions), generate the corresponding actions in the "actions" array. You can return MULTIPLE actions in order to execute full multi-step workflows in a single turn.
+- If asked a general informational question, answer it in the "reply" and leave "actions" empty.
 
 Available Actions:
 1. { "type": "zoom_in" } : Zoom in on the canvas viewport
 2. { "type": "zoom_out" } : Zoom out of the canvas viewport
 3. { "type": "recenter_canvas" } : Reset zoom and fit all widgets centered
-4. { "type": "add_todo_task", "text": "string" } : Add a task to the Priority Todo List
-5. { "type": "toggle_todo_task", "text": "string" } : Complete/uncomplete a task matching the exact task text
-6. { "type": "delete_todo_task", "text": "string" } : Delete a task matching the text from the Todo List
-7. { "type": "delete_all_todo_tasks" } : Delete/clear all tasks from the Todo List
-8. { "type": "pin_todo_task", "text": "string" } : Star/pin a task to the top 3 daily priorities
-9. { "type": "ai_prioritize_tasks" } : Run AI Eisenhower Matrix classification & sorting on all tasks using User Bio context
-10. { "type": "start_pomodoro" } : Start the focus timer countdown
-11. { "type": "pause_pomodoro" } : Pause the focus timer countdown
-12. { "type": "reset_pomodoro" } : Reset the focus timer session duration
-13. { "type": "link_todo_task", "taskId": "string" } : Link a task (by text or ID) to the focus timer
-14. { "type": "update_pomo_durations", "focusMins": number, "breakMins": number } : Update session focus and break times
-15. { "type": "set_pomo_animation", "animationType": "ring" | "water" | "tree" } : Set focus timer visual style
-16. { "type": "play_media" } : Play the ambient study music
-17. { "type": "pause_media" } : Pause the ambient study music
-18. { "type": "next_media" } : Play the next song/track
-19. { "type": "previous_media" } : Play the previous song/track
-20. { "type": "add_custom_media_link", "url": "string" } : Add a custom YouTube video/playlist link to user's personalized ambient player
-21. { "type": "set_media_volume", "volume": number } : Set ambient music player volume (0.0 to 1.0)
-22. { "type": "select_playlist", "playlistIndex": number } : Change to a playlist by index
-23. { "type": "move_widget", "widgetType": "todo" | "pomodoro" | "agent-chat" | "media", "gridCol": 1 | 2, "gridRow": 1 | 2 } : Move a widget to another grid slot
-24. { "type": "set_theme", "theme": "teal" | "blue" | "lavender" | "green" } : Set the workspace style theme
-25. { "type": "set_accent", "accent": "string" } : Set accent color (hex code like #ff0055)
-26. { "type": "clear_chat_history" } : Clear all conversation/chat history
-27. { "type": "update_user_bio", "bio": "string" } : Update the user's personal role & bio context for AI task prioritization
+4. { "type": "focus_widget", "widgetType": "todo" | "pomodoro" | "assistant" | "media" } : Focus & center on a specific widget
+5. { "type": "add_todo_task", "text": "string" } : Add a task to the Priority Todo List
+6. { "type": "toggle_todo_task", "text": "string" } : Complete/uncomplete a task matching exact text
+7. { "type": "delete_todo_task", "text": "string" } : Delete a task matching text from the Todo List
+8. { "type": "delete_all_todo_tasks" } : Delete/clear all tasks from the Todo List
+9. { "type": "pin_todo_task", "text": "string" } : Star/pin a task to the top 3 daily priorities
+10. { "type": "ai_prioritize_tasks" } : Run AI Eisenhower Matrix classification & sorting on all tasks using User Bio context
+11. { "type": "start_pomodoro" } : Start the focus timer countdown
+12. { "type": "pause_pomodoro" } : Pause the focus timer countdown
+13. { "type": "reset_pomodoro" } : Reset the focus timer session duration
+14. { "type": "link_todo_task", "taskId": "string" } : Link a task (by text or ID) to the focus timer
+15. { "type": "update_pomo_durations", "focusMins": number, "breakMins": number } : Update session focus and break times
+16. { "type": "set_pomo_animation", "animationType": "ring" | "water" | "tree" } : Set focus timer visual style
+17. { "type": "play_media" } : Play the ambient study music
+18. { "type": "pause_media" } : Pause the ambient study music
+19. { "type": "next_media" } : Play the next song/track
+20. { "type": "previous_media" } : Play the previous song/track
+21. { "type": "add_custom_media_link", "url": "string" } : Add a custom YouTube video/playlist link to user's personalized ambient player
+22. { "type": "set_media_volume", "volume": number } : Set ambient music player volume (0.0 to 1.0)
+23. { "type": "select_playlist", "playlistIndex": number } : Change to a playlist by index
+24. { "type": "move_widget", "widgetType": "todo" | "pomodoro" | "agent-chat" | "media", "gridCol": 1 | 2, "gridRow": 1 | 2 } : Move a widget to another grid slot
+25. { "type": "set_theme", "theme": ${validThemeIds} } : Set the workspace style theme (dynamically supported: all current and new themes)
+26. { "type": "set_accent", "accent": "string" } : Set accent color (hex code like #3B82F6, #52D1DC, #E879F9)
+27. { "type": "clear_chat_history" } : Clear all conversation/chat history
+28. { "type": "update_user_bio", "bio": "string" } : Update the user's personal role & bio context for AI task prioritization
 
 Current Workspace Context:
+--- Active Theme ---
+${currentThemeInfo}
+
+--- User Context ---
+${userBioInfo}
+
 --- Active Todo Tasks ---
 ${tasksSummary}
 
 --- Focus Timer State ---
 ${pomoSummary}
----
 
-User Intent Parsing Rules:
-- Answer questions directly using the Current Workspace Context above. For example, if the user asks "how many tasks do I have left?" or "what's on my list?", look at the Active Todo Tasks and reply with the count or names of uncompleted tasks.
-- If the user wants to add, toggle, resize, theme, start, or play widgets and tools, include the correct actions in the "actions" array.
-- You can return MULTIPLE action objects inside the "actions" array to perform multi-step process workflows in a single turn. For example, if the user says "change theme to blue, start music, and delete chemistry", include all three corresponding actions in the array in order.
-- If they ask a general informational question, answer it in the "reply" and leave "actions" empty.`;
+--- Workspace Capabilities & Feature Manifest ---
+${capabilitiesManifest}
+`;
 
     // Bug #3: Guard against empty messages array — Gemini requires at least 1 user message
     const validMessages = messages.filter((m: any) => m.text && m.text.trim().length > 0);
@@ -229,7 +251,7 @@ User Intent Parsing Rules:
       const isGemma = modelName.toLowerCase().includes("gemma");
       
       const currentSystemInstruction = isGemma
-        ? `${systemInstruction}\n\nSTRICT GEMMA RAILGUARD: You MUST keep your "reply" field under 15 words (1 single short sentence max). Absolutely no long intros, explanations, or fluff. Keep it micro-brief.`
+        ? `${systemInstruction}\n\nGEMMA GUIDELINE: Keep your "reply" concise, helpful, and direct (max 2-3 short sentences). Avoid unnecessary pleasantries.`
         : systemInstruction;
 
       const currentPayload = {
@@ -324,11 +346,11 @@ User Intent Parsing Rules:
       }
     }
 
-    // Double-railguard for Gemma: ensure reply is kept to 1 sentence if Gemma returned a lengthy text
+    // Double-railguard for Gemma: ensure reply is kept reasonably concise if Gemma returned overly long text
     if (successfulModel.toLowerCase().includes("gemma") && result.reply) {
       const sentences = result.reply.split(/(?<=[.!?])\s+/);
-      if (sentences.length > 1) {
-        result.reply = sentences[0];
+      if (sentences.length > 3) {
+        result.reply = sentences.slice(0, 3).join(" ");
       }
     }
 
