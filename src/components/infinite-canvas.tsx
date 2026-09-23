@@ -7,6 +7,7 @@ import { WorkspaceLoader } from "./workspace-loader";
 import { supabase } from "@/lib/supabase";
 import { calculateDuolingoStreak, formatLocalDate, FocusStats } from "@/lib/streak";
 import { playAlertSound, sendPomodoroNotification, AlertSoundType } from "@/lib/sound-notifications";
+import { useTheme, themes, ThemeType } from "@/lib/theme-context";
 
 export interface ActionItem {
   id: string;
@@ -75,6 +76,7 @@ interface InfiniteCanvasProps {
 }
 
 export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, InfiniteCanvasProps>(({ isDemo = false }, ref) => {
+  const { theme, accent } = useTheme();
   const [pan, setPan] = useState({ x: 120, y: 100 });
   const [zoom, setZoom] = useState(1.0);
   const [isPanning, setIsPanning] = useState(false);
@@ -84,7 +86,7 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, InfiniteCanvasProps>
   const [widgets, setWidgets] = useState<WidgetData[]>([
     { id: "pomo-1", type: "pomodoro", title: "Focus Timer", x: 150, y: 100, width: 468, height: 455, isFocused: false, gridCol: 1, gridRow: 1 },
     { id: "todo-1", type: "todo", title: "Priority Todo List", x: 750, y: 100, width: 624, height: 680, isFocused: false, gridCol: 2, gridRow: 1 },
-    { id: "agent-chat-1", type: "agent-chat", title: "Agent Chats", x: 150, y: 585, width: 572, height: 552, isFocused: true, gridCol: 1, gridRow: 2 },
+    { id: "agent-chat-1", type: "agent-chat", title: "Assistant", x: 150, y: 585, width: 572, height: 552, isFocused: true, gridCol: 1, gridRow: 2 },
     { id: "media-1", type: "media", title: "Ambient Player", x: 750, y: 585, width: 520, height: 430, isFocused: false, gridCol: 2, gridRow: 2 },
   ]);
 
@@ -170,7 +172,7 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, InfiniteCanvasProps>
             const defaultTasks = [
               { id: "task-1", text: "Create workspace layout", completed: true, urgent: true, important: true, pinned: true },
               { id: "task-2", text: "Develop dynamic tiling flow", completed: false, urgent: true, important: true, pinned: true },
-              { id: "task-3", text: "Design interactive Agent Chats", completed: false, urgent: false, important: true, pinned: false },
+              { id: "task-3", text: "Try the AI Assistant", completed: false, urgent: false, important: true, pinned: false },
               { id: "task-4", text: "Submit quarterly report ASAP", completed: false, urgent: true, important: false, pinned: false },
               { id: "task-5", text: "Read productivity articles", completed: false, urgent: false, important: false, pinned: false }
             ];
@@ -180,10 +182,15 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, InfiniteCanvasProps>
           }
         }
 
-        // 2. Sync widgets
+        // 2. Sync widgets (auto-migrate 'Agent Chats' to 'Assistant')
         if (Array.isArray(data.widgets) && data.widgets.length > 0) {
-          dbWidgetsRef.current = data.widgets;
-          setWidgets(data.widgets);
+          const migrated = data.widgets.map((w: any) =>
+            w.type === "agent-chat" && (w.title === "Agent Chats" || !w.title)
+              ? { ...w, title: "Assistant" }
+              : w
+          );
+          dbWidgetsRef.current = migrated;
+          setWidgets(migrated);
         } else {
           dbWidgetsRef.current = widgets;
           await supabase.from("user_profiles").update({ widgets }).eq("id", user.id);
@@ -667,6 +674,27 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, InfiniteCanvasProps>
             setPan({ x: 120, y: 100 });
             setZoom(1.0);
             break;
+          case "focus_widget":
+            {
+              const target = String(action.widgetType || "").toLowerCase();
+              let widgetId = "";
+              if (target.includes("pomo") || target.includes("timer") || target.includes("focus")) {
+                widgetId = "pomo-1";
+              } else if (target.includes("todo") || target.includes("task") || target.includes("matrix")) {
+                widgetId = "todo-1";
+              } else if (target.includes("chat") || target.includes("assist") || target.includes("agent") || target.includes("ai")) {
+                widgetId = "agent-chat-1";
+              } else if (target.includes("media") || target.includes("music") || target.includes("audio") || target.includes("player")) {
+                widgetId = "media-1";
+              } else {
+                const found = widgetsRef.current.find(w => w.type === target || w.id === target);
+                if (found) widgetId = found.id;
+              }
+              if (widgetId) {
+                focusWidget(widgetId);
+              }
+            }
+            break;
           case "add_widget":
             setWidgets((prev) => {
               if (prev.some((w) => w.type === action.widgetType)) return prev;
@@ -869,8 +897,24 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, InfiniteCanvasProps>
             break;
           case "set_theme":
             {
-              const themeName = action.theme || "teal";
-              window.dispatchEvent(new CustomEvent("decdo-set-theme", { detail: themeName }));
+              const raw = String(action.theme || "").toLowerCase().trim();
+              let targetTheme: ThemeType = "teal";
+              if (raw in themes) {
+                targetTheme = raw as ThemeType;
+              } else if (raw.includes("dark") || raw.includes("night") || raw.includes("black")) {
+                targetTheme = "dark";
+              } else if (raw.includes("light") || raw.includes("day") || raw.includes("white")) {
+                targetTheme = "light";
+              } else if (raw.includes("teal") || raw.includes("ocean") || raw.includes("cyan")) {
+                targetTheme = "teal";
+              } else if (raw.includes("blue") || raw.includes("deep") || raw.includes("navy")) {
+                targetTheme = "blue";
+              } else if (raw.includes("rose") || raw.includes("lavender") || raw.includes("purple") || raw.includes("nordic") || raw.includes("pink")) {
+                targetTheme = "lavender";
+              } else if (raw.includes("green") || raw.includes("sage") || raw.includes("emerald")) {
+                targetTheme = "green";
+              }
+              window.dispatchEvent(new CustomEvent("decdo-set-theme", { detail: targetTheme }));
             }
             break;
           case "set_accent":
@@ -961,6 +1005,11 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, InfiniteCanvasProps>
             messages: recentMessages,
             query: messageText,
             clientApiKey: demoKey,
+            userBio: typeof window !== "undefined" ? (localStorage.getItem("decdo-user-bio") || "") : "",
+            themeContext: {
+              currentTheme: theme,
+              currentAccent: accent
+            },
             todoTasks: todoTasks,
             pomodoroState: {
               mode: pomoState.mode,
