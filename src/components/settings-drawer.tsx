@@ -2,10 +2,20 @@
 
 import React, { useState, useEffect, useRef, useCallback } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { Check, PanelLeftClose, PanelLeftOpen, ShieldCheck, Flame, LogOut, BarChart2, Trash2, Lock } from "lucide-react";
+import { Check, PanelLeftClose, PanelLeftOpen, ShieldCheck, Flame, LogOut, BarChart2, Trash2, Lock, RefreshCw } from "lucide-react";
 import { useTheme, ThemeType, themes } from "@/lib/theme-context";
 import { supabase } from "@/lib/supabase";
 import { calculateDuolingoStreak, formatLocalDate } from "@/lib/streak";
+import { countBioWords, limitBioWords, MAX_BIO_WORDS } from "@/lib/user-bio";
+import {
+  clearCachedGeminiModels,
+  clearPreferredGeminiModel,
+  getCachedGeminiModels,
+  getPreferredGeminiModel,
+  saveCachedGeminiModels,
+  savePreferredGeminiModel,
+  type GeminiModelOption,
+} from "@/lib/gemini-model-cache";
 
 interface SettingsDrawerProps {
   isOpen: boolean;
@@ -32,10 +42,91 @@ export function SettingsDrawer({ isOpen, onToggle, isDemo = false }: SettingsDra
   const [geminiKey, setGeminiKey] = useState("");
   const [showGeminiKey, setShowGeminiKey] = useState(false);
   const geminiSaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [availableModels, setAvailableModels] = useState<GeminiModelOption[]>([]);
+  const [selectedModel, setSelectedModel] = useState("gemini-2.5-flash");
+  const [hasSavedModel, setHasSavedModel] = useState(false);
+  const [modelsLoading, setModelsLoading] = useState(false);
+  const [modelsError, setModelsError] = useState("");
+
+  const loadAvailableModels = useCallback(async (demoApiKey?: string) => {
+    const apiKey = isDemo
+      ? (demoApiKey ?? sessionStorage.getItem("decdo-demo-gemini-key") ?? "").trim()
+      : "";
+
+    if (isDemo && !apiKey) {
+      setAvailableModels([]);
+      setModelsError("");
+      setModelsLoading(false);
+      return;
+    }
+
+    setModelsLoading(true);
+    setModelsError("");
+    try {
+      const headers: Record<string, string> = { "Content-Type": "application/json" };
+      const body: { clientApiKey?: string } = {};
+
+      if (isDemo) {
+        body.clientApiKey = apiKey;
+      } else {
+        const { data: { session } } = await supabase.auth.getSession();
+        if (!session?.access_token) throw new Error("Sign in to load your saved Gemini models.");
+        headers.Authorization = `Bearer ${session.access_token}`;
+      }
+
+      const response = await fetch("/api/models", {
+        method: "POST",
+        headers,
+        body: JSON.stringify(body),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "Could not load available models.");
+
+      const models = Array.isArray(result.models) ? result.models : [];
+      setAvailableModels(models);
+      if (models.length === 0) {
+        clearCachedGeminiModels(isDemo, userId);
+        setModelsError("No models answered the short text test for this key.");
+        return;
+      }
+
+      saveCachedGeminiModels(isDemo, userId, models);
+      const savedModel = getPreferredGeminiModel(isDemo, userId);
+      const selected = models.find((model: { id: string }) => model.id === savedModel)
+        || models.find((model: { id: string }) => model.id === "gemini-2.5-flash")
+        || models[0];
+      setSelectedModel(selected.id);
+      setHasSavedModel(true);
+      savePreferredGeminiModel(isDemo, userId, selected.id);
+    } catch (error) {
+      setModelsError(error instanceof Error ? error.message : "Could not load available models.");
+    } finally {
+      setModelsLoading(false);
+    }
+  }, [isDemo, userId]);
 
   // User Bio & Context configs
   const [userBio, setUserBio] = useState("");
   const bioSaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const bioTextareaRef = useRef<HTMLTextAreaElement>(null);
+  const bioWordCount = countBioWords(userBio);
+
+  useEffect(() => {
+    const textarea = bioTextareaRef.current;
+    if (!textarea) return;
+    textarea.style.height = "auto";
+    textarea.style.height = `${Math.min(textarea.scrollHeight, 320)}px`;
+    textarea.style.overflowY = textarea.scrollHeight > 320 ? "auto" : "hidden";
+  }, [userBio, isOpen]);
+
+  useEffect(() => {
+    const handleBioUpdate = (event: Event) => {
+      const updatedBio = (event as CustomEvent<unknown>).detail;
+      if (typeof updatedBio === "string") setUserBio(limitBioWords(updatedBio));
+    };
+    window.addEventListener("decdo-user-bio-updated", handleBioUpdate);
+    return () => window.removeEventListener("decdo-user-bio-updated", handleBioUpdate);
+  }, []);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -44,13 +135,19 @@ export function SettingsDrawer({ isOpen, onToggle, isDemo = false }: SettingsDra
         : localStorage.getItem("decdo-user-bio");
       if (savedBio) setUserBio(savedBio);
 
+      const savedModel = getPreferredGeminiModel(isDemo, userId);
+      setSelectedModel(savedModel || "gemini-2.5-flash");
+      setHasSavedModel(Boolean(savedModel));
+      const cachedModels = getCachedGeminiModels(isDemo, userId);
+      setAvailableModels(cachedModels || []);
+
       if (isDemo) {
         const demoKey = sessionStorage.getItem("decdo-demo-gemini-key") || "";
         setGeminiKey(demoKey);
       }
     }, 0);
     return () => clearTimeout(timer);
-  }, [isDemo]);
+  }, [isDemo, userId]);
 
   // Bug #7: Close drawer with Escape key for standard UX
   useEffect(() => {
@@ -63,20 +160,20 @@ export function SettingsDrawer({ isOpen, onToggle, isDemo = false }: SettingsDra
   }, [isOpen, onToggle]);
 
   const handleBioChange = (newBio: string) => {
-
-    setUserBio(newBio);
+    const limitedBio = limitBioWords(newBio);
+    setUserBio(limitedBio);
     if (isDemo) {
-      sessionStorage.setItem("decdo-demo-user-bio", newBio);
+      sessionStorage.setItem("decdo-demo-user-bio", limitedBio);
     } else {
-      localStorage.setItem("decdo-user-bio", newBio);
+      localStorage.setItem("decdo-user-bio", limitedBio);
     }
-    window.dispatchEvent(new CustomEvent("decdo-user-bio-updated", { detail: newBio }));
+    window.dispatchEvent(new CustomEvent("decdo-user-bio-updated", { detail: limitedBio }));
 
     if (bioSaveTimer.current) clearTimeout(bioSaveTimer.current);
     bioSaveTimer.current = setTimeout(async () => {
       if (userId && !isDemo) {
         try {
-          await supabase.from("user_profiles").update({ user_bio: newBio }).eq("id", userId);
+          await supabase.from("user_profiles").update({ user_bio: limitedBio }).eq("id", userId);
         } catch (e) {
           console.error("Error saving user bio to DB:", e);
         }
@@ -141,6 +238,12 @@ export function SettingsDrawer({ isOpen, onToggle, isDemo = false }: SettingsDra
 
   const handleGeminiKeyChange = async (val: string) => {
     setGeminiKey(val);
+    setAvailableModels([]);
+    setModelsError("");
+    setSelectedModel("gemini-2.5-flash");
+    setHasSavedModel(false);
+    clearPreferredGeminiModel(isDemo, userId);
+    clearCachedGeminiModels(isDemo, userId);
     if (isDemo) {
       sessionStorage.setItem("decdo-demo-gemini-key", val);
       window.dispatchEvent(new CustomEvent("decdo-demo-gemini-key-updated", { detail: val }));
@@ -151,7 +254,7 @@ export function SettingsDrawer({ isOpen, onToggle, isDemo = false }: SettingsDra
     geminiSaveTimer.current = setTimeout(async () => {
       try {
         const { data: { session: currentSession } } = await supabase.auth.getSession();
-        await fetch("/api/key", {
+        const response = await fetch("/api/key", {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
@@ -159,14 +262,23 @@ export function SettingsDrawer({ isOpen, onToggle, isDemo = false }: SettingsDra
           },
           body: JSON.stringify({ apiKey: val })
         });
+        if (!response.ok) setModelsError("Could not save the API key. Check your connection and try again.");
       } catch (e) {
         console.error("Error saving API Key securely:", e);
       }
     }, 800);
   };
 
+  const handleModelChange = (modelId: string) => {
+    setSelectedModel(modelId);
+    setHasSavedModel(true);
+    savePreferredGeminiModel(isDemo, userId, modelId);
+  };
+
   const handleSignOut = async () => {
     if (isDemo) {
+      clearPreferredGeminiModel(true, null);
+      clearCachedGeminiModels(true, null);
       sessionStorage.removeItem("decdo-demo-gemini-key");
       window.dispatchEvent(new Event("decdo-exit-demo"));
       return;
@@ -535,6 +647,50 @@ export function SettingsDrawer({ isOpen, onToggle, isDemo = false }: SettingsDra
                         WebkitTextSecurity: showGeminiKey ? "none" : "disc"
                       } as React.CSSProperties}
                     />
+                    <div className="flex items-center justify-between mt-2">
+                      <label htmlFor="gemini-model" className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">
+                        AI Model
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => void loadAvailableModels(isDemo ? geminiKey : undefined)}
+                        disabled={!geminiKey.trim() || modelsLoading}
+                        className="flex items-center gap-1.5 text-[10px] font-semibold text-muted-foreground hover:text-foreground disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors"
+                      >
+                        <RefreshCw size={11} className={modelsLoading ? "animate-spin" : ""} />
+                        {modelsLoading ? "Testing models…" : "Test models"}
+                      </button>
+                    </div>
+                    <select
+                      id="gemini-model"
+                      name="gemini-model"
+                      value={selectedModel}
+                      onChange={(e) => handleModelChange(e.target.value)}
+                      disabled={!geminiKey.trim() || modelsLoading || availableModels.length === 0}
+                      className="w-full bg-background border border-border px-3 py-2 rounded-lg text-xs outline-none focus:border-primary/50 text-foreground disabled:opacity-60 disabled:cursor-not-allowed"
+                    >
+                      {availableModels.length === 0 ? (
+                        <option value={selectedModel}>
+                          {modelsLoading
+                            ? "Testing available models…"
+                            : !geminiKey.trim()
+                              ? "Enter an API key first"
+                              : modelsError
+                                ? "No models passed the test"
+                                : hasSavedModel
+                                  ? selectedModel
+                                  : "Click Test models to check availability"}
+                        </option>
+                      ) : (
+                        availableModels.map((model) => (
+                          <option key={model.id} value={model.id}>{model.name}</option>
+                        ))
+                      )}
+                    </select>
+                    <span className="text-[9px] text-muted-foreground leading-relaxed">
+                      Tests each model with a short text prompt (up to 8 output tokens) and uses a small amount of Gemini quota.
+                    </span>
+                    {modelsError && <span role="status" className="text-[10px] text-red-400 leading-relaxed">{modelsError}</span>}
                   </div>
                 </div>
               </div>
@@ -552,12 +708,17 @@ export function SettingsDrawer({ isOpen, onToggle, isDemo = false }: SettingsDra
                   </div>
 
                   <textarea
+                    ref={bioTextareaRef}
                     rows={3}
                     value={userBio}
                     onChange={(e) => handleBioChange(e.target.value)}
+                    aria-describedby="user-bio-word-limit"
                     placeholder="e.g. Senior frontend developer preparing for product launch next Friday. Main priorities: high-priority bug fixes & API integration. Low priority: documentation."
-                    className="w-full bg-foreground/5 border border-border p-2.5 rounded-xl text-xs outline-none focus:border-primary/50 text-foreground placeholder:text-muted-foreground/40 resize-none font-sans leading-relaxed"
+                    className="w-full min-h-[84px] max-h-80 bg-foreground/5 border border-border p-2.5 rounded-xl text-xs outline-none focus:border-primary/50 text-foreground placeholder:text-muted-foreground/40 resize-none font-sans leading-relaxed"
                   />
+                  <span id="user-bio-word-limit" className={`text-[10px] text-right ${bioWordCount >= MAX_BIO_WORDS ? "text-primary" : "text-muted-foreground"}`}>
+                    {bioWordCount} / {MAX_BIO_WORDS} words
+                  </span>
                 </div>
               </div>
 

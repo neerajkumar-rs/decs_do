@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { getAuthenticatedUser, getSupabaseServerClient } from "@/lib/auth";
 import { decrypt } from "@/lib/encryption";
 import { buildWorkspaceCapabilitiesManifest, getAvailableThemesSummary } from "@/lib/workspace-capabilities";
+import { limitBioWords } from "@/lib/user-bio";
 
 interface TodoTaskInput {
   id: string;
@@ -19,7 +20,10 @@ interface ChatMessageInput {
 
 export async function POST(request: Request) {
   try {
-    const { messages, todoTasks = [], pomodoroState, mode, userBio, clientApiKey, themeContext } = await request.json();
+    const { messages, todoTasks = [], pomodoroState, mode, userBio, clientApiKey, themeContext, selectedModel } = await request.json();
+    const requestedModel = typeof selectedModel === "string" && /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/.test(selectedModel)
+      ? selectedModel
+      : "";
 
     const user = await getAuthenticatedUser(request);
     let actualKey = "";
@@ -77,7 +81,7 @@ export async function POST(request: Request) {
       }
 
       // Bug #1: Sanitize user-supplied strings before injecting into AI prompt to prevent JSON/prompt injection
-      const safeBio = (bioContext || "General user seeking optimal task organization.").replace(/"/g, "'").slice(0, 800);
+      const safeBio = limitBioWords(String(bioContext || "General user seeking optimal task organization.")).replace(/"/g, "'");
       const typedTodoTasks = Array.isArray(todoTasks) ? (todoTasks as TodoTaskInput[]) : [];
       const safeTasks = typedTodoTasks.map((t, idx) =>
         `${idx + 1}. ID: "${String(t.id)}" | Task: "${String(t.text).replace(/"/g, "'").slice(0, 200)}"`
@@ -109,23 +113,29 @@ Return ONLY a valid JSON array. Each object MUST include:
       }
 
       try {
-        const response = await fetch(
-          `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${actualKey}`,
-          {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              contents: [{ parts: [{ text: categorizePrompt }] }],
-              generationConfig: {
-                response_mime_type: "application/json",
-                temperature: 0.1,
-              },
-            }),
-          }
-        );
+        const matrixModels = [...new Set([requestedModel, "gemini-2.5-flash"].filter(Boolean))];
+        let response: Response | null = null;
+        for (const modelName of matrixModels) {
+          response = await fetch(
+            `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${encodeURIComponent(actualKey)}`,
+            {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                contents: [{ parts: [{ text: categorizePrompt }] }],
+                generationConfig: {
+                  response_mime_type: "application/json",
+                  temperature: 0.1,
+                },
+              }),
+            }
+          );
+          if (response.ok) break;
+        }
 
         // Bug #2: Check HTTP status before parsing — avoids JSON.parse crash on 429/503 error pages
-        if (!response.ok) {
+        if (!response?.ok) {
+          if (!response) throw new Error("No available model could be tried.");
           const errBody = await response.text();
           console.error(`AI categorization HTTP error ${response.status}:`, errBody);
           return NextResponse.json(
@@ -162,7 +172,7 @@ Return ONLY a valid JSON array. Each object MUST include:
       : "Active Theme: (not specified, defaults to current workspace theme)";
 
     const userBioInfo = userBio
-      ? `User Bio & Priority Context: "${String(userBio).replace(/"/g, "'").slice(0, 300)}"`
+      ? `User Bio & Priority Context: "${limitBioWords(String(userBio)).replace(/"/g, "'")}"`
       : "User Bio: (not set yet)";
 
     const typedTodoTasks = Array.isArray(todoTasks) ? (todoTasks as TodoTaskInput[]) : [];
@@ -255,12 +265,13 @@ ${capabilitiesManifest}
     }));
 
     const candidateModels = [
+      requestedModel,
       "gemini-2.5-flash",
       "gemini-2.0-flash",
       "gemini-1.5-flash-latest",
       "gemini-1.5-pro",
       "gemini-1.5-flash"
-    ];
+    ].filter((modelName, index, models) => modelName && models.indexOf(modelName) === index);
 
     let responseText = "";
     let successfulModel = "";

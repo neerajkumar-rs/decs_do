@@ -8,6 +8,8 @@ import { supabase } from "@/lib/supabase";
 import { calculateDuolingoStreak, formatLocalDate, FocusStats } from "@/lib/streak";
 import { playAlertSound, sendPomodoroNotification, AlertSoundType } from "@/lib/sound-notifications";
 import { useTheme, themes, ThemeType } from "@/lib/theme-context";
+import { limitBioWords } from "@/lib/user-bio";
+import { getPreferredGeminiModel } from "@/lib/gemini-model-cache";
 
 export interface ActionItem {
   id: string;
@@ -1004,16 +1006,17 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, InfiniteCanvasProps>
             break;
           case "update_user_bio":
             if (typeof action.bio === "string") {
+              const limitedBio = limitBioWords(action.bio);
               if (isDemo) {
-                sessionStorage.setItem("decdo-demo-user-bio", action.bio);
+                sessionStorage.setItem("decdo-demo-user-bio", limitedBio);
               } else {
-                localStorage.setItem("decdo-user-bio", action.bio);
+                localStorage.setItem("decdo-user-bio", limitedBio);
               }
-              window.dispatchEvent(new CustomEvent("decdo-user-bio-updated", { detail: action.bio }));
+              window.dispatchEvent(new CustomEvent("decdo-user-bio-updated", { detail: limitedBio }));
               if (userId && !isDemo) {
                 supabase
                   .from("user_profiles")
-                  .update({ user_bio: action.bio })
+                  .update({ user_bio: limitedBio })
                   .eq("id", userId)
                   .then(
                     ({ error }) => {
@@ -1057,6 +1060,7 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, InfiniteCanvasProps>
     focusWidget("agent-chat-1", 1.20);
 
     const demoKey = isDemo ? (sessionStorage.getItem("decdo-demo-gemini-key") || "") : undefined;
+    const preferredModel = getPreferredGeminiModel(isDemo, userId);
 
     void (async () => {
       try {
@@ -1080,6 +1084,7 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, InfiniteCanvasProps>
             messages: recentMessages,
             query: messageText,
             clientApiKey: demoKey,
+            selectedModel: preferredModel,
             userBio: typeof window !== "undefined"
               ? (isDemo ? sessionStorage.getItem("decdo-demo-user-bio") : localStorage.getItem("decdo-user-bio")) || ""
               : "",
@@ -1804,6 +1809,7 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, InfiniteCanvasProps>
       const token = sessionRes.data.session?.access_token;
 
       const demoKey = isDemo ? (sessionStorage.getItem("decdo-demo-gemini-key") || "") : undefined;
+      const preferredModel = getPreferredGeminiModel(isDemo, userId);
 
       const res = await fetch("/api/chat", {
         method: "POST",
@@ -1815,6 +1821,7 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, InfiniteCanvasProps>
           mode: "categorize_matrix",
           userBio,
           clientApiKey: demoKey,
+          selectedModel: preferredModel,
           todoTasks: uncompletedTasks,
         }),
       });

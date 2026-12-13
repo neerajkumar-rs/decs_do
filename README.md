@@ -32,7 +32,7 @@ Choose **Try Live Demo** on the landing page to explore the workspace without an
 - **Autonomous AI Workspace Agent**
   - Natural language control via text or browser speech-to-text (`FloatingChatInput`).
   - Multi-step workspace actions: add/toggle/delete/pin tasks, auto-classify tasks into the Eisenhower Matrix, control Pomodoro timers, switch themes/accents, queue YouTube audio links, and pan/zoom to widgets.
-  - Bring Your Own Key (BYOK) Gemini integration (`gemini-2.5-flash` with fallback chain).
+  - Bring Your Own Key (BYOK) Gemini integration with available-model discovery and a preferred-model selector.
 - **Reactive Pomodoro & Focus Streaks**
   - Liquid hydration, growing tree, and circular ring visualizers.
   - Task-linked focus sessions, customizable focus/short-break/long-break durations, synthesized Web Audio alert chimes, voice/desktop notifications, and 7-day activity streak tracking.
@@ -174,6 +174,7 @@ src/
 ├── app/
 │   ├── api/
 │   │   ├── chat/route.ts         # Gemini AI agent & Eisenhower Matrix endpoint
+│   │   ├── models/route.ts       # Tests available Gemini models with a short prompt
 │   │   └── key/route.ts          # AES-GCM encrypted BYOK Gemini key API
 │   ├── auth/callback/route.ts    # Supabase PKCE auth callback handler
 │   ├── globals.css
