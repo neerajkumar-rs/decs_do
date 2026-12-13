@@ -1,7 +1,7 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
-import { ThemeContext, ThemeType, themes, ThemeConfig } from "@/lib/theme-context";
+import React, { useState, useEffect, useCallback, useRef } from "react";
+import { ThemeContext, ThemeType, themes } from "@/lib/theme-context";
 import { supabase } from "@/lib/supabase";
 
 interface ThemeProviderProps {
@@ -35,22 +35,50 @@ export function ThemeProvider({ children }: ThemeProviderProps) {
   const [accent, setAccentState] = useState<string>("#78CDD7");
   const [isMounted, setIsMounted] = useState(false);
   const [userId, setUserId] = useState<string | null>(null);
+  const [isDemo, setIsDemo] = useState(false);
+
+  useEffect(() => {
+    const handleDemoMode = (event: Event) => {
+      const nextIsDemo = Boolean((event as CustomEvent).detail);
+      setIsDemo(nextIsDemo);
+      if (nextIsDemo) {
+        const savedTheme = sessionStorage.getItem("decdo-demo-theme") as ThemeType | null;
+        const savedAccent = sessionStorage.getItem("decdo-demo-accent");
+        const nextTheme = savedTheme && themes[savedTheme] ? savedTheme : "teal";
+        setThemeState(nextTheme);
+        setAccentState(savedAccent || themes[nextTheme].defaultAccent);
+      } else {
+        sessionStorage.removeItem("decdo-demo-theme");
+        sessionStorage.removeItem("decdo-demo-accent");
+        sessionStorage.removeItem("decdo-demo-user-bio");
+        const savedTheme = localStorage.getItem("decdo-theme") as ThemeType | null;
+        const nextTheme = savedTheme && themes[savedTheme] ? savedTheme : "teal";
+        setThemeState(nextTheme);
+        setAccentState(localStorage.getItem("decdo-accent") || themes[nextTheme].defaultAccent);
+      }
+    };
+    window.addEventListener("decdo-demo-mode-changed", handleDemoMode);
+    return () => window.removeEventListener("decdo-demo-mode-changed", handleDemoMode);
+  }, []);
 
   // Load from localStorage on mount
   useEffect(() => {
-    const savedTheme = localStorage.getItem("decdo-theme") as ThemeType;
-    const savedAccent = localStorage.getItem("decdo-accent");
-    
-    if (savedTheme && themes[savedTheme]) {
-      setThemeState(savedTheme);
-      if (savedAccent) {
-        setAccentState(savedAccent);
-      } else {
-        setAccentState(themes[savedTheme].defaultAccent);
+    const initTimer = setTimeout(() => {
+      const savedTheme = (isDemo ? sessionStorage.getItem("decdo-demo-theme") : localStorage.getItem("decdo-theme")) as ThemeType | null;
+      const savedAccent = isDemo ? sessionStorage.getItem("decdo-demo-accent") : localStorage.getItem("decdo-accent");
+
+      if (savedTheme && themes[savedTheme]) {
+        setThemeState(savedTheme);
+        if (savedAccent) {
+          setAccentState(savedAccent);
+        } else {
+          setAccentState(themes[savedTheme].defaultAccent);
+        }
       }
-    }
-    setIsMounted(true);
-  }, []);
+      setIsMounted(true);
+    }, 0);
+    return () => clearTimeout(initTimer);
+  }, [isDemo]);
 
   // Sync with Supabase auth
   useEffect(() => {
@@ -77,35 +105,50 @@ export function ThemeProvider({ children }: ThemeProviderProps) {
     return () => subscription.unsubscribe();
   }, []);
 
-  const setTheme = async (newTheme: ThemeType) => {
+  const setTheme = useCallback(async (newTheme: ThemeType) => {
     if (themes[newTheme]) {
       setThemeState(newTheme);
-      localStorage.setItem("decdo-theme", newTheme);
+      (isDemo ? sessionStorage : localStorage).setItem(isDemo ? "decdo-demo-theme" : "decdo-theme", newTheme);
       // Auto-update accent to the default accent of the new theme
       const newAccent = themes[newTheme].defaultAccent;
       setAccentState(newAccent);
-      localStorage.setItem("decdo-accent", newAccent);
+      (isDemo ? sessionStorage : localStorage).setItem(isDemo ? "decdo-demo-accent" : "decdo-accent", newAccent);
 
-      if (userId) {
-        await supabase
-          .from("user_profiles")
-          .update({ theme: newTheme, accent: newAccent, updated_at: new Date().toISOString() })
-          .eq("id", userId);
+      if (userId && !isDemo) {
+        try {
+          await supabase
+            .from("user_profiles")
+            .update({ theme: newTheme, accent: newAccent, updated_at: new Date().toISOString() })
+            .eq("id", userId);
+        } catch (e) {
+          console.warn("Could not sync theme:", e);
+        }
       }
     }
-  };
+  }, [userId, isDemo]);
 
-  const setAccent = async (newAccent: string) => {
+  const setAccent = useCallback(async (newAccent: string) => {
     setAccentState(newAccent);
-    localStorage.setItem("decdo-accent", newAccent);
+    (isDemo ? sessionStorage : localStorage).setItem(isDemo ? "decdo-demo-accent" : "decdo-accent", newAccent);
 
-    if (userId) {
-      await supabase
-        .from("user_profiles")
-        .update({ accent: newAccent, updated_at: new Date().toISOString() })
-        .eq("id", userId);
+    if (userId && !isDemo) {
+      try {
+        await supabase
+          .from("user_profiles")
+          .update({ accent: newAccent, updated_at: new Date().toISOString() })
+          .eq("id", userId);
+      } catch (e) {
+        console.warn("Could not sync accent:", e);
+      }
     }
-  };
+  }, [userId, isDemo]);
+
+  const setThemeRef = useRef(setTheme);
+  const setAccentRef = useRef(setAccent);
+  useEffect(() => {
+    setThemeRef.current = setTheme;
+    setAccentRef.current = setAccent;
+  }, [setTheme, setAccent]);
 
   const themeConfig = themes[theme];
 
@@ -184,13 +227,13 @@ export function ThemeProvider({ children }: ThemeProviderProps) {
     const handleSetThemeEvent = (e: Event) => {
       const targetTheme = (e as CustomEvent).detail as ThemeType;
       if (themes[targetTheme]) {
-        setTheme(targetTheme);
+        setThemeRef.current(targetTheme);
       }
     };
     const handleSetAccentEvent = (e: Event) => {
       const targetAccent = (e as CustomEvent).detail as string;
       if (targetAccent) {
-        setAccent(targetAccent);
+        setAccentRef.current(targetAccent);
       }
     };
     window.addEventListener("decdo-set-theme", handleSetThemeEvent);
@@ -202,7 +245,7 @@ export function ThemeProvider({ children }: ThemeProviderProps) {
   }, []);
 
   return (
-    <ThemeContext.Provider value={{ theme, accent, themeConfig, setTheme, setAccent }}>
+    <ThemeContext.Provider value={{ theme, accent, isDemo, themeConfig, setTheme, setAccent }}>
       <div className="theme-transition h-full w-full">
         {children}
       </div>

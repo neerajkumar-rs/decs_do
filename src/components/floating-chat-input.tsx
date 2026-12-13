@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useRef, useEffect, useCallback, useLayoutEffect } from "react";
+import React, { useState, useRef, useEffect, useCallback, useLayoutEffect, useSyncExternalStore } from "react";
 import { Mic, MicOff, Send } from "lucide-react";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -13,6 +13,18 @@ declare global {
   }
 }
 
+interface SpeechRecognitionResultEventLike {
+  resultIndex: number;
+  results: ArrayLike<{
+    isFinal: boolean;
+    0: { transcript: string };
+  }>;
+}
+
+interface SpeechRecognitionErrorEventLike {
+  error: string;
+}
+
 interface FloatingChatInputProps {
   onSendCommand: (message: string) => void;
   onStartTyping?: () => void;
@@ -22,7 +34,11 @@ export function FloatingChatInput({ onSendCommand, onStartTyping }: FloatingChat
   const [message, setMessage] = useState("");
   const [isRecording, setIsRecording] = useState(false);
   const [interimText, setInterimText] = useState(""); // live partial transcript while speaking
-  const [speechSupported, setSpeechSupported] = useState(false);
+  const speechSupported = useSyncExternalStore(
+    () => () => {},
+    () => typeof window !== "undefined" && !!(window.SpeechRecognition || window.webkitSpeechRecognition),
+    () => false
+  );
   const [speechError, setSpeechError] = useState("");
 
   // Ref to track if user actively wants continuous recording
@@ -76,13 +92,8 @@ export function FloatingChatInput({ onSendCommand, onStartTyping }: FloatingChat
     }, 15000);
   }, [stopRecognition]);
 
-  // Check browser support on mount & cleanup on unmount
+  // Cleanup voice recognition on unmount
   useEffect(() => {
-    const SpeechRecognitionAPI =
-      typeof window !== "undefined" &&
-      (window.SpeechRecognition || window.webkitSpeechRecognition);
-    setSpeechSupported(!!SpeechRecognitionAPI);
-
     return () => {
       shouldListenRef.current = false;
       clearVoiceTimers();
@@ -141,7 +152,7 @@ export function FloatingChatInput({ onSendCommand, onStartTyping }: FloatingChat
       }, 180000);
     };
 
-    recognition.onresult = (event: any) => {
+    recognition.onresult = (event: SpeechRecognitionResultEventLike) => {
       // If user stopped recording or submitted, ignore delayed async results from browser
       if (!shouldListenRef.current) return;
 
@@ -172,7 +183,7 @@ export function FloatingChatInput({ onSendCommand, onStartTyping }: FloatingChat
       }
     };
 
-    recognition.onerror = (event: any) => {
+    recognition.onerror = (event: SpeechRecognitionErrorEventLike) => {
       if (event.error === "not-allowed" || event.error === "service-not-allowed") {
         stopRecognition();
         setSpeechError("Microphone access denied. Please allow microphone permissions.");
@@ -222,8 +233,9 @@ export function FloatingChatInput({ onSendCommand, onStartTyping }: FloatingChat
     recognitionRef.current = recognition;
     try {
       recognition.start();
-    } catch (e: any) {
-      setSpeechError(`Could not start mic: ${e?.message || "Unknown error"}`);
+    } catch (e: unknown) {
+      const msg = e instanceof Error ? e.message : "Unknown error";
+      setSpeechError(`Could not start mic: ${msg}`);
       stopRecognition();
     }
   }, [onStartTyping, resetSilenceTimer, clearVoiceTimers, stopRecognition, interimText]);

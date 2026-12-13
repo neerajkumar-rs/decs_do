@@ -21,15 +21,19 @@ const MIN_DISPLAY_DURATION = 1200; // Guarantee 1.2s smooth loading sequence
 export function WorkspaceLoader({ isLoading }: WorkspaceLoaderProps) {
   const [currentStage, setCurrentStage] = useState(0);
   const [shouldShow, setShouldShow] = useState(isLoading);
-  const mountTimeRef = useRef<number>(Date.now());
+  const mountTimeRef = useRef<number | null>(null);
 
   useEffect(() => {
     if (isLoading) {
-      setShouldShow(true);
-      setCurrentStage(0);
       mountTimeRef.current = Date.now();
+      const startTimer = setTimeout(() => {
+        setShouldShow(true);
+        setCurrentStage(0);
+      }, 0);
+      return () => clearTimeout(startTimer);
     } else {
-      const elapsed = Date.now() - mountTimeRef.current;
+      const startedAt = mountTimeRef.current ?? Date.now();
+      const elapsed = Date.now() - startedAt;
       const remaining = Math.max(0, MIN_DISPLAY_DURATION - elapsed);
       const timer = setTimeout(() => {
         setShouldShow(false);
@@ -38,21 +42,23 @@ export function WorkspaceLoader({ isLoading }: WorkspaceLoaderProps) {
     }
   }, [isLoading]);
 
+  const isVisible = isLoading || shouldShow;
+
   // Strictly forward stage progression (0 -> 1 -> 2 -> 3 -> 4), never in reverse
   useEffect(() => {
-    if (!shouldShow) return;
+    if (!isVisible) return;
     const stepInterval = Math.floor(MIN_DISPLAY_DURATION / STAGES.length);
     const interval = setInterval(() => {
       setCurrentStage((prev) => Math.min(prev + 1, STAGES.length - 1));
     }, stepInterval);
     return () => clearInterval(interval);
-  }, [shouldShow]);
+  }, [isVisible]);
 
   const targetProgress = ((currentStage + 1) / STAGES.length) * 100;
 
   return (
     <AnimatePresence>
-      {shouldShow && (
+      {isVisible && (
         <motion.div
           initial={{ opacity: 1 }}
           animate={{ opacity: 1 }}
