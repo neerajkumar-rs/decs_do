@@ -1,6 +1,6 @@
 "use client";
 
-import React, { createContext, useContext } from "react";
+import { createContext, useContext } from "react";
 
 // ─── Theme Config ────────────────────────────────────────────────────────────
 // Each theme only needs to supply these values.
@@ -122,6 +122,7 @@ export type ThemeType = keyof typeof themes;
 export interface ThemeContextType {
   theme: ThemeType;
   accent: string;
+  isDemo: boolean;
   themeConfig: ThemeConfig;
   setTheme: (theme: ThemeType) => void;
   setAccent: (accent: string) => void;

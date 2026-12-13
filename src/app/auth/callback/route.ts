@@ -30,7 +30,7 @@ export async function GET(request: Request) {
         redirectUrl.searchParams.set("error_description", exchangeError.message);
         return NextResponse.redirect(redirectUrl);
       }
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error("Unexpected error during auth code exchange:", err);
       const redirectUrl = new URL(next, requestUrl.origin);
       redirectUrl.searchParams.set("error", "server_error");

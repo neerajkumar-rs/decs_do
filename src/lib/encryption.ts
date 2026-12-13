@@ -1,49 +1,55 @@
 import crypto from "crypto";
 
 const rawSecret = process.env.API_KEY_ENCRYPTION_SECRET?.trim();
-const ENCRYPTION_KEY = rawSecret || "decdo-aes-256-gcm-secret-key-32b";
-
-if (process.env.NODE_ENV === "production" && !rawSecret) {
-  console.error("CRITICAL SECURITY WARNING: API_KEY_ENCRYPTION_SECRET is not set in production environment. Set this variable in your Vercel dashboard.");
-}
 
 function deriveKey(): Buffer {
-  return crypto.scryptSync(ENCRYPTION_KEY, "decdo-salt-v1", 32);
+  if (!rawSecret) {
+    throw new Error("API_KEY_ENCRYPTION_SECRET must be configured before saving an API key.");
+  }
+  return crypto.scryptSync(rawSecret, "decdo-salt-v1", 32);
 }
 
 export function encrypt(text: string): string {
   if (!text) return "";
-  try {
-    const iv = crypto.randomBytes(16);
-    const cipher = crypto.createCipheriv("aes-256-cbc", deriveKey(), iv);
-    let encrypted = cipher.update(text, "utf8", "hex");
-    encrypted += cipher.final("hex");
-    return `v1:${iv.toString("hex")}:${encrypted}`;
-  } catch (err) {
-    console.error("Encryption failed:", err);
-    return "";
-  }
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv("aes-256-gcm", deriveKey(), iv);
+  const encrypted = Buffer.concat([cipher.update(text, "utf8"), cipher.final()]);
+  return `v2:${iv.toString("hex")}:${cipher.getAuthTag().toString("hex")}:${encrypted.toString("hex")}`;
 }
 
 /**
  * Returns the decrypted plaintext, or null on failure.
- * Only supports v1 ciphertext (decdo-salt-v1).
- * Old keys (null in DB) require users to re-enter once.
+ * Reads authenticated v2 values and legacy v1 CBC values written by older releases.
  */
 export function decrypt(text: string): string | null {
-  if (!text) return null;
+  if (!text || !rawSecret) return null;
   try {
-    // Strip v1: version prefix if present
+    const parts = text.split(":");
+    if (parts[0] === "v2" && parts.length === 4) {
+      const [, ivHex, tagHex, encryptedHex] = parts;
+      const iv = Buffer.from(ivHex, "hex");
+      const tag = Buffer.from(tagHex, "hex");
+      if (iv.length !== 12 || tag.length !== 16 || !encryptedHex || encryptedHex.length % 2 !== 0) return null;
+      const decipher = crypto.createDecipheriv("aes-256-gcm", deriveKey(), iv);
+      decipher.setAuthTag(tag);
+      return Buffer.concat([
+        decipher.update(Buffer.from(encryptedHex, "hex")),
+        decipher.final(),
+      ]).toString("utf8") || null;
+    }
+
+    // Backwards-compatible reader for existing v1 AES-CBC ciphertext.
     const stripped = text.startsWith("v1:") ? text.slice(3) : text;
     const colonIndex = stripped.indexOf(":");
     if (colonIndex === -1) return null;
     const iv = Buffer.from(stripped.slice(0, colonIndex), "hex");
     const encryptedText = stripped.slice(colonIndex + 1);
-    if (iv.length !== 16) return null;
+    if (iv.length !== 16 || !encryptedText || encryptedText.length % 2 !== 0) return null;
     const decipher = crypto.createDecipheriv("aes-256-cbc", deriveKey(), iv);
-    let decrypted = decipher.update(encryptedText, "hex", "utf8");
-    decrypted += decipher.final("utf8");
-    return decrypted || null;
+    return Buffer.concat([
+      decipher.update(Buffer.from(encryptedText, "hex")),
+      decipher.final(),
+    ]).toString("utf8") || null;
   } catch {
     return null;
   }

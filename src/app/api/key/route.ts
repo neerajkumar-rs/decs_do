@@ -47,8 +47,9 @@ export async function GET(request: Request) {
     // API key always comes from the user's DB row — no env fallback in any environment.
     // Only API_KEY_ENCRYPTION_SECRET belongs in .env.local / Vercel env vars.
     return NextResponse.json({ apiKey: plainKey });
-  } catch (err: any) {
-    return NextResponse.json({ error: err.message }, { status: 500 });
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : "Internal server error";
+    return NextResponse.json({ error: message }, { status: 500 });
   }
 }
 
@@ -79,7 +80,8 @@ export async function POST(request: Request) {
     }
 
     return NextResponse.json({ success: true });
-  } catch (err: any) {
-    return NextResponse.json({ error: err.message }, { status: 500 });
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : "Internal server error";
+    return NextResponse.json({ error: message }, { status: 500 });
   }
 }

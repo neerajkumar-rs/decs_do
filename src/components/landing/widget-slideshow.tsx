@@ -6,7 +6,6 @@ import {
   Flame,
   Bot,
   LayoutGrid,
-  ListTodo,
   Music,
   Maximize2,
   Play,
@@ -21,17 +20,13 @@ import {
   VolumeX,
   SkipForward,
   SkipBack,
-  Settings,
   List,
-  CheckCircle2,
-  Circle,
   Plus,
   Send,
   User,
   Star,
   Flame as FlameIcon,
   ShieldAlert,
-  Trash2,
 } from "lucide-react";
 
 interface SlideData {
@@ -128,7 +123,7 @@ export function WidgetSlideshow() {
   // Widget 1: Pomodoro Interactive State
   const [timerRunning, setTimerRunning] = useState(true);
   const [timerSeconds, setTimerSeconds] = useState(1485); // 24:45
-  const [pomoProgress, setPomoProgress] = useState(0.65);
+  const [pomoProgress] = useState(0.65);
   const [pomoAnimType, setPomoAnimType] = useState<"water" | "ring">("water");
 
   // Widget 2: Todo Interactive State
@@ -141,7 +136,7 @@ export function WidgetSlideshow() {
   ]);
 
   // Widget 3: AI Chat Interactive State
-  const [chatMessages, setChatMessages] = useState([
+  const [chatMessages] = useState([
     { role: "user", text: "Organize my workspace for deep focus session." },
     { role: "assistant", text: "I've started your 25-minute Pomodoro timer, linked your top priority task, and activated Brainwash Lofi beats." },
   ]);

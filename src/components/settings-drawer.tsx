@@ -1,11 +1,21 @@
 "use client";
 
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect, useRef, useCallback } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { Check, PanelLeftClose, PanelLeftOpen, ShieldCheck, Flame, Calendar, Music, LogOut, LogIn, BarChart2, Trash2, Sparkles, Lock } from "lucide-react";
+import { Check, PanelLeftClose, PanelLeftOpen, ShieldCheck, Flame, LogOut, BarChart2, Trash2, Lock, RefreshCw } from "lucide-react";
 import { useTheme, ThemeType, themes } from "@/lib/theme-context";
 import { supabase } from "@/lib/supabase";
 import { calculateDuolingoStreak, formatLocalDate } from "@/lib/streak";
+import { countBioWords, limitBioWords, MAX_BIO_WORDS } from "@/lib/user-bio";
+import {
+  clearCachedGeminiModels,
+  clearPreferredGeminiModel,
+  getCachedGeminiModels,
+  getPreferredGeminiModel,
+  saveCachedGeminiModels,
+  savePreferredGeminiModel,
+  type GeminiModelOption,
+} from "@/lib/gemini-model-cache";
 
 interface SettingsDrawerProps {
   isOpen: boolean;
@@ -32,20 +42,112 @@ export function SettingsDrawer({ isOpen, onToggle, isDemo = false }: SettingsDra
   const [geminiKey, setGeminiKey] = useState("");
   const [showGeminiKey, setShowGeminiKey] = useState(false);
   const geminiSaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [availableModels, setAvailableModels] = useState<GeminiModelOption[]>([]);
+  const [selectedModel, setSelectedModel] = useState("gemini-2.5-flash");
+  const [hasSavedModel, setHasSavedModel] = useState(false);
+  const [modelsLoading, setModelsLoading] = useState(false);
+  const [modelsError, setModelsError] = useState("");
+
+  const loadAvailableModels = useCallback(async (demoApiKey?: string) => {
+    const apiKey = isDemo
+      ? (demoApiKey ?? sessionStorage.getItem("decdo-demo-gemini-key") ?? "").trim()
+      : "";
+
+    if (isDemo && !apiKey) {
+      setAvailableModels([]);
+      setModelsError("");
+      setModelsLoading(false);
+      return;
+    }
+
+    setModelsLoading(true);
+    setModelsError("");
+    try {
+      const headers: Record<string, string> = { "Content-Type": "application/json" };
+      const body: { clientApiKey?: string } = {};
+
+      if (isDemo) {
+        body.clientApiKey = apiKey;
+      } else {
+        const { data: { session } } = await supabase.auth.getSession();
+        if (!session?.access_token) throw new Error("Sign in to load your saved Gemini models.");
+        headers.Authorization = `Bearer ${session.access_token}`;
+      }
+
+      const response = await fetch("/api/models", {
+        method: "POST",
+        headers,
+        body: JSON.stringify(body),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "Could not load available models.");
+
+      const models = Array.isArray(result.models) ? result.models : [];
+      setAvailableModels(models);
+      if (models.length === 0) {
+        clearCachedGeminiModels(isDemo, userId);
+        setModelsError("No models answered the short text test for this key.");
+        return;
+      }
+
+      saveCachedGeminiModels(isDemo, userId, models);
+      const savedModel = getPreferredGeminiModel(isDemo, userId);
+      const selected = models.find((model: { id: string }) => model.id === savedModel)
+        || models.find((model: { id: string }) => model.id === "gemini-2.5-flash")
+        || models[0];
+      setSelectedModel(selected.id);
+      setHasSavedModel(true);
+      savePreferredGeminiModel(isDemo, userId, selected.id);
+    } catch (error) {
+      setModelsError(error instanceof Error ? error.message : "Could not load available models.");
+    } finally {
+      setModelsLoading(false);
+    }
+  }, [isDemo, userId]);
 
   // User Bio & Context configs
   const [userBio, setUserBio] = useState("");
   const bioSaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const bioTextareaRef = useRef<HTMLTextAreaElement>(null);
+  const bioWordCount = countBioWords(userBio);
 
   useEffect(() => {
-    const savedBio = localStorage.getItem("decdo-user-bio");
-    if (savedBio) setUserBio(savedBio);
+    const textarea = bioTextareaRef.current;
+    if (!textarea) return;
+    textarea.style.height = "auto";
+    textarea.style.height = `${Math.min(textarea.scrollHeight, 320)}px`;
+    textarea.style.overflowY = textarea.scrollHeight > 320 ? "auto" : "hidden";
+  }, [userBio, isOpen]);
 
-    if (isDemo) {
-      const demoKey = sessionStorage.getItem("decdo-demo-gemini-key") || "";
-      setGeminiKey(demoKey);
-    }
-  }, [isDemo]);
+  useEffect(() => {
+    const handleBioUpdate = (event: Event) => {
+      const updatedBio = (event as CustomEvent<unknown>).detail;
+      if (typeof updatedBio === "string") setUserBio(limitBioWords(updatedBio));
+    };
+    window.addEventListener("decdo-user-bio-updated", handleBioUpdate);
+    return () => window.removeEventListener("decdo-user-bio-updated", handleBioUpdate);
+  }, []);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      const savedBio = isDemo
+        ? sessionStorage.getItem("decdo-demo-user-bio")
+        : localStorage.getItem("decdo-user-bio");
+      if (savedBio) setUserBio(savedBio);
+
+      const savedModel = getPreferredGeminiModel(isDemo, userId);
+      setSelectedModel(savedModel || "gemini-2.5-flash");
+      setHasSavedModel(Boolean(savedModel));
+      const cachedModels = getCachedGeminiModels(isDemo, userId);
+      setAvailableModels(cachedModels || []);
+
+      if (isDemo) {
+        const demoKey = sessionStorage.getItem("decdo-demo-gemini-key") || "";
+        setGeminiKey(demoKey);
+      }
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [isDemo, userId]);
 
   // Bug #7: Close drawer with Escape key for standard UX
   useEffect(() => {
@@ -58,16 +160,20 @@ export function SettingsDrawer({ isOpen, onToggle, isDemo = false }: SettingsDra
   }, [isOpen, onToggle]);
 
   const handleBioChange = (newBio: string) => {
-
-    setUserBio(newBio);
-    localStorage.setItem("decdo-user-bio", newBio);
-    window.dispatchEvent(new CustomEvent("decdo-user-bio-updated", { detail: newBio }));
+    const limitedBio = limitBioWords(newBio);
+    setUserBio(limitedBio);
+    if (isDemo) {
+      sessionStorage.setItem("decdo-demo-user-bio", limitedBio);
+    } else {
+      localStorage.setItem("decdo-user-bio", limitedBio);
+    }
+    window.dispatchEvent(new CustomEvent("decdo-user-bio-updated", { detail: limitedBio }));
 
     if (bioSaveTimer.current) clearTimeout(bioSaveTimer.current);
     bioSaveTimer.current = setTimeout(async () => {
-      if (userId) {
+      if (userId && !isDemo) {
         try {
-          await supabase.from("user_profiles").update({ user_bio: newBio }).eq("id", userId);
+          await supabase.from("user_profiles").update({ user_bio: limitedBio }).eq("id", userId);
         } catch (e) {
           console.error("Error saving user bio to DB:", e);
         }
@@ -132,6 +238,12 @@ export function SettingsDrawer({ isOpen, onToggle, isDemo = false }: SettingsDra
 
   const handleGeminiKeyChange = async (val: string) => {
     setGeminiKey(val);
+    setAvailableModels([]);
+    setModelsError("");
+    setSelectedModel("gemini-2.5-flash");
+    setHasSavedModel(false);
+    clearPreferredGeminiModel(isDemo, userId);
+    clearCachedGeminiModels(isDemo, userId);
     if (isDemo) {
       sessionStorage.setItem("decdo-demo-gemini-key", val);
       window.dispatchEvent(new CustomEvent("decdo-demo-gemini-key-updated", { detail: val }));
@@ -142,7 +254,7 @@ export function SettingsDrawer({ isOpen, onToggle, isDemo = false }: SettingsDra
     geminiSaveTimer.current = setTimeout(async () => {
       try {
         const { data: { session: currentSession } } = await supabase.auth.getSession();
-        await fetch("/api/key", {
+        const response = await fetch("/api/key", {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
@@ -150,19 +262,32 @@ export function SettingsDrawer({ isOpen, onToggle, isDemo = false }: SettingsDra
           },
           body: JSON.stringify({ apiKey: val })
         });
+        if (!response.ok) setModelsError("Could not save the API key. Check your connection and try again.");
       } catch (e) {
         console.error("Error saving API Key securely:", e);
       }
     }, 800);
   };
 
+  const handleModelChange = (modelId: string) => {
+    setSelectedModel(modelId);
+    setHasSavedModel(true);
+    savePreferredGeminiModel(isDemo, userId, modelId);
+  };
+
   const handleSignOut = async () => {
     if (isDemo) {
+      clearPreferredGeminiModel(true, null);
+      clearCachedGeminiModels(true, null);
       sessionStorage.removeItem("decdo-demo-gemini-key");
       window.dispatchEvent(new Event("decdo-exit-demo"));
       return;
     }
-    await supabase.auth.signOut();
+    try {
+      await supabase.auth.signOut();
+    } catch (e) {
+      console.warn("Sign out error:", e);
+    }
     setCloudDisplayName(null);
     localStorage.removeItem("decdo-tasks");
     localStorage.removeItem("decdo-focus-stats");
@@ -208,16 +333,16 @@ export function SettingsDrawer({ isOpen, onToggle, isDemo = false }: SettingsDra
     weeklyStats: [] as { day: string; mins: number }[]
   });
 
-  const loadStats = () => {
+  const loadStats = useCallback(() => {
     // Tasks
     const tasksStr = localStorage.getItem("decdo-tasks");
     let completed = 0;
     let total = 0;
     if (tasksStr) {
       try {
-        const tasks = JSON.parse(tasksStr);
+        const tasks = JSON.parse(tasksStr) as Array<{ completed?: boolean }>;
         total = tasks.length;
-        completed = tasks.filter((t: any) => t.completed).length;
+        completed = tasks.filter((t) => Boolean(t.completed)).length;
       } catch (e) {
         console.error(e);
       }
@@ -256,30 +381,35 @@ export function SettingsDrawer({ isOpen, onToggle, isDemo = false }: SettingsDra
       totalTasks: total,
       weeklyStats: weeklyTrend
     });
-  };
-
-  useEffect(() => {
-    loadStats();
-    window.addEventListener("decdo-stats-updated", loadStats);
-    window.addEventListener("storage", loadStats);
-    return () => {
-      window.removeEventListener("decdo-stats-updated", loadStats);
-      window.removeEventListener("storage", loadStats);
-    };
   }, []);
 
   useEffect(() => {
-    if (isOpen) {
+    const initTimer = setTimeout(() => {
       loadStats();
-    }
-  }, [isOpen]);
+    }, 0);
+    window.addEventListener("decdo-stats-updated", loadStats);
+    window.addEventListener("storage", loadStats);
+    return () => {
+      clearTimeout(initTimer);
+      window.removeEventListener("decdo-stats-updated", loadStats);
+      window.removeEventListener("storage", loadStats);
+    };
+  }, [loadStats]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const timer = setTimeout(() => {
+      loadStats();
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [isOpen, loadStats]);
 
   return (
     <motion.div
       initial={{ width: 48 }}
       animate={{ width: isOpen ? 380 : 48 }}
       transition={{ type: "spring", stiffness: 300, damping: 30 }}
-      className="h-screen bg-sidebar border-r border-white/10 flex flex-col justify-between flex-shrink-0 text-white theme-transition select-none z-40 relative shadow-2xl overflow-hidden"
+      className="h-screen bg-sidebar border-r border-sidebar-border flex flex-col justify-between flex-shrink-0 text-sidebar-foreground theme-transition select-none z-40 relative shadow-2xl overflow-hidden"
     >
       <AnimatePresence mode="wait">
         {isOpen ? (
@@ -295,8 +425,8 @@ export function SettingsDrawer({ isOpen, onToggle, isDemo = false }: SettingsDra
             {/* Header (Stay fixed at top) */}
             <div className="flex items-center justify-between flex-shrink-0 pb-4 border-b border-white/5">
               <div>
-                <h2 className="text-xl font-extrabold tracking-tight text-white uppercase">Control Center</h2>
-                <p className="text-[10px] text-white/40 uppercase font-bold tracking-wider mt-0.5">Workspace Management</p>
+                <h2 className="text-xl font-extrabold tracking-tight text-sidebar-foreground uppercase">Control Center</h2>
+                <p className="text-[10px] text-sidebar-foreground/70 uppercase font-bold tracking-wider mt-0.5">Workspace Management</p>
               </div>
               <div className="flex items-center gap-2">
                 {isDemo && (
@@ -306,7 +436,7 @@ export function SettingsDrawer({ isOpen, onToggle, isDemo = false }: SettingsDra
                 )}
               <button
                 onClick={onToggle}
-                className="h-9 w-9 rounded-lg hover:bg-white/5 border border-white/5 hover:border-white/15 flex items-center justify-center cursor-pointer transition-colors text-white/60 hover:text-white"
+                className="h-9 w-9 rounded-lg hover:bg-white/5 border border-white/5 hover:border-white/15 flex items-center justify-center cursor-pointer transition-colors text-sidebar-foreground/75 hover:text-sidebar-foreground"
                 title="Collapse Sidebar"
               >
                 <PanelLeftClose size={18} />
@@ -325,56 +455,73 @@ export function SettingsDrawer({ isOpen, onToggle, isDemo = false }: SettingsDra
                       <Flame size={16} className="text-orange-500 fill-orange-500 animate-pulse" />
                     </div>
                     <div>
-                      <span className="text-xs font-bold text-white block">{stats.streak} Day Streak</span>
-                      <span className="text-[9px] text-white/40 uppercase font-bold tracking-wider">Focus Streak</span>
+                      <span className="text-xs font-bold text-sidebar-foreground block">{stats.streak} Day Streak</span>
+                      <span className="text-[9px] text-sidebar-foreground/70 uppercase font-bold tracking-wider">Focus Streak</span>
                     </div>
                   </div>
-                  <span className="text-[10px] uppercase font-bold text-primary bg-primary/10 border border-primary/20 px-2 py-0.5 rounded-full theme-transition">
-                    Active
+                  <span className={`text-[10px] uppercase font-bold px-2 py-0.5 rounded-full theme-transition border ${
+                    stats.streak > 0 || stats.focusTimeToday > 0
+                      ? "text-primary bg-primary/10 border-primary/20"
+                      : "text-sidebar-foreground/70 bg-white/5 border-white/10"
+                  }`}>
+                    {stats.streak > 0 || stats.focusTimeToday > 0 ? "Active" : "Ready"}
                   </span>
                 </div>
 
                 {/* Micro Stats Grid */}
                 <div className="grid grid-cols-2 gap-2 mt-1">
                   <div className="bg-white/5 border border-white/5 p-2 rounded-xl text-center">
-                    <span className="text-[9px] text-white/40 uppercase font-bold block">Focus Time Today</span>
-                    <span className="text-sm font-extrabold text-white">{stats.focusTimeToday} mins</span>
+                    <span className="text-[9px] text-sidebar-foreground/70 uppercase font-bold block">Focus Time Today</span>
+                    <span className="text-sm font-extrabold text-sidebar-foreground">{stats.focusTimeToday} mins</span>
                   </div>
                   <div className="bg-white/5 border border-white/5 p-2 rounded-xl text-center">
-                    <span className="text-[9px] text-white/40 uppercase font-bold block">Tasks Done</span>
-                    <span className="text-sm font-extrabold text-white">{stats.completedTasks} / {stats.totalTasks}</span>
+                    <span className="text-[9px] text-sidebar-foreground/70 uppercase font-bold block">Tasks Done</span>
+                    <span className="text-sm font-extrabold text-sidebar-foreground">{stats.completedTasks} / {stats.totalTasks}</span>
                   </div>
                 </div>
 
-                {/* SVG Weekly Sparkline Graph */}
+                {/* Weekly Focus Trend Bar Graph */}
                 <div className="mt-2">
-                  <div className="flex items-center gap-1.5 mb-2">
-                    <BarChart2 size={12} className="text-white/40" />
-                    <span className="text-[9px] text-white/40 uppercase font-bold tracking-wider">Weekly Focus Trend</span>
+                  <div className="flex items-center justify-between mb-2">
+                    <div className="flex items-center gap-1.5">
+                      <BarChart2 size={12} className="text-sidebar-foreground/70" />
+                      <span className="text-[9px] text-sidebar-foreground/70 uppercase font-bold tracking-wider">Weekly Focus Trend</span>
+                    </div>
+                    <span className="text-[9px] text-sidebar-foreground/70 font-semibold">Last 7 days</span>
                   </div>
-                  <div className="flex items-end justify-between h-20 px-2 bg-black/15 rounded-xl border border-white/5 pt-4 pb-2">
-                    {stats.weeklyStats.map((item, idx) => {
-                      // Max value is at least 150 mins to avoid division by zero or overly short bars
-                      const maxVal = Math.max(...stats.weeklyStats.map(s => s.mins), 150);
-                      const heightPercent = (item.mins / maxVal) * 100;
-                      return (
-                        <div key={idx} className="flex flex-col items-center gap-1.5 flex-1 group">
-                          {/* Hover Tooltip showing minutes */}
-                          <div className="relative w-full flex justify-center">
-                            <span className="absolute bottom-full mb-1 scale-0 group-hover:scale-100 bg-card border border-white/10 px-1 py-0.5 rounded text-[8px] font-bold transition-all text-white z-20">
-                              {item.mins}m
+                  <div className="flex items-end justify-between h-24 px-2.5 bg-black/15 rounded-xl border border-white/5 pt-5 pb-2 gap-1">
+                    {(() => {
+                      const maxVal = Math.max(...stats.weeklyStats.map(s => s.mins), 60);
+                      return stats.weeklyStats.map((item, idx) => {
+                        const heightPercent = item.mins > 0 ? Math.max(8, Math.round((item.mins / maxVal) * 100)) : 0;
+                        const isToday = idx === stats.weeklyStats.length - 1;
+                        return (
+                          <div
+                            key={idx}
+                            title={`${item.mins} mins`}
+                            className="flex flex-col items-center justify-end gap-1.5 flex-1 h-full group"
+                          >
+                            {/* Bar track gives percentage heights a real pixel height to resolve against */}
+                            <div className="relative flex-1 w-full flex items-end justify-center min-h-0">
+                              <span className="pointer-events-none absolute -top-4 left-1/2 -translate-x-1/2 scale-0 group-hover:scale-100 bg-card border border-border px-1.5 py-0.5 rounded text-[8px] font-bold transition-transform text-foreground z-20 whitespace-nowrap shadow-md">
+                                {item.mins}m
+                              </span>
+                              <div
+                                className={`w-3 rounded-t transition-all duration-300 theme-transition ${
+                                  item.mins > 0
+                                    ? "bg-primary/70 group-hover:bg-primary shadow-sm shadow-primary/20"
+                                    : "bg-white/10 group-hover:bg-white/20"
+                                }`}
+                                style={{ height: item.mins > 0 ? `${heightPercent}%` : "4px", minHeight: "4px" }}
+                              />
+                            </div>
+                            <span className={`text-[9px] font-bold transition-colors leading-none ${isToday ? "text-primary" : "text-muted-foreground"}`}>
+                              {item.day}
                             </span>
                           </div>
-
-                          {/* Vertical Bar */}
-                          <div
-                            className="w-2.5 rounded-t bg-primary/45 group-hover:bg-primary transition-all theme-transition"
-                            style={{ height: `${heightPercent}%`, minHeight: "4px" }}
-                          />
-                          <span className="text-[9px] font-bold text-muted-foreground transition-colors">{item.day}</span>
-                        </div>
-                      );
-                    })}
+                        );
+                      });
+                    })()}
                   </div>
                 </div>
 
@@ -498,8 +645,52 @@ export function SettingsDrawer({ isOpen, onToggle, isDemo = false }: SettingsDra
                       className="w-full bg-foreground/5 border border-border px-3 py-1.5 rounded-lg text-xs outline-none focus:border-primary/50 text-foreground placeholder:text-muted-foreground/40"
                       style={{
                         WebkitTextSecurity: showGeminiKey ? "none" : "disc"
-                      } as any}
+                      } as React.CSSProperties}
                     />
+                    <div className="flex items-center justify-between mt-2">
+                      <label htmlFor="gemini-model" className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">
+                        AI Model
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => void loadAvailableModels(isDemo ? geminiKey : undefined)}
+                        disabled={!geminiKey.trim() || modelsLoading}
+                        className="flex items-center gap-1.5 text-[10px] font-semibold text-muted-foreground hover:text-foreground disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors"
+                      >
+                        <RefreshCw size={11} className={modelsLoading ? "animate-spin" : ""} />
+                        {modelsLoading ? "Testing models…" : "Test models"}
+                      </button>
+                    </div>
+                    <select
+                      id="gemini-model"
+                      name="gemini-model"
+                      value={selectedModel}
+                      onChange={(e) => handleModelChange(e.target.value)}
+                      disabled={!geminiKey.trim() || modelsLoading || availableModels.length === 0}
+                      className="w-full bg-background border border-border px-3 py-2 rounded-lg text-xs outline-none focus:border-primary/50 text-foreground disabled:opacity-60 disabled:cursor-not-allowed"
+                    >
+                      {availableModels.length === 0 ? (
+                        <option value={selectedModel}>
+                          {modelsLoading
+                            ? "Testing available models…"
+                            : !geminiKey.trim()
+                              ? "Enter an API key first"
+                              : modelsError
+                                ? "No models passed the test"
+                                : hasSavedModel
+                                  ? selectedModel
+                                  : "Click Test models to check availability"}
+                        </option>
+                      ) : (
+                        availableModels.map((model) => (
+                          <option key={model.id} value={model.id}>{model.name}</option>
+                        ))
+                      )}
+                    </select>
+                    <span className="text-[9px] text-muted-foreground leading-relaxed">
+                      Tests each model with a short text prompt (up to 8 output tokens) and uses a small amount of Gemini quota.
+                    </span>
+                    {modelsError && <span role="status" className="text-[10px] text-red-400 leading-relaxed">{modelsError}</span>}
                   </div>
                 </div>
               </div>
@@ -517,12 +708,17 @@ export function SettingsDrawer({ isOpen, onToggle, isDemo = false }: SettingsDra
                   </div>
 
                   <textarea
+                    ref={bioTextareaRef}
                     rows={3}
                     value={userBio}
                     onChange={(e) => handleBioChange(e.target.value)}
+                    aria-describedby="user-bio-word-limit"
                     placeholder="e.g. Senior frontend developer preparing for product launch next Friday. Main priorities: high-priority bug fixes & API integration. Low priority: documentation."
-                    className="w-full bg-foreground/5 border border-border p-2.5 rounded-xl text-xs outline-none focus:border-primary/50 text-foreground placeholder:text-muted-foreground/40 resize-none font-sans leading-relaxed"
+                    className="w-full min-h-[84px] max-h-80 bg-foreground/5 border border-border p-2.5 rounded-xl text-xs outline-none focus:border-primary/50 text-foreground placeholder:text-muted-foreground/40 resize-none font-sans leading-relaxed"
                   />
+                  <span id="user-bio-word-limit" className={`text-[10px] text-right ${bioWordCount >= MAX_BIO_WORDS ? "text-primary" : "text-muted-foreground"}`}>
+                    {bioWordCount} / {MAX_BIO_WORDS} words
+                  </span>
                 </div>
               </div>
 

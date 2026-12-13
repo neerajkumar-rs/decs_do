@@ -21,7 +21,8 @@ let sharedAudioCtx: AudioContext | null = null;
 function getAudioContext(): AudioContext | null {
   if (typeof window === "undefined") return null;
   try {
-    const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+    const win = window as Window & { webkitAudioContext?: typeof AudioContext };
+    const AudioCtx = window.AudioContext || win.webkitAudioContext;
     if (!AudioCtx) return null;
     if (!sharedAudioCtx || sharedAudioCtx.state === "closed") {
       sharedAudioCtx = new AudioCtx();
@@ -30,7 +31,7 @@ function getAudioContext(): AudioContext | null {
       sharedAudioCtx.resume().catch(() => {});
     }
     return sharedAudioCtx;
-  } catch (e) {
+  } catch {
     return null;
   }
 }
@@ -201,7 +202,7 @@ export async function requestBrowserNotificationPermission(): Promise<Notificati
   if (typeof window === "undefined" || !("Notification" in window)) return "unsupported";
   try {
     return await Notification.requestPermission();
-  } catch (e) {
+  } catch {
     return "denied";
   }
 }

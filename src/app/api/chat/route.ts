@@ -2,10 +2,28 @@ import { NextResponse } from "next/server";
 import { getAuthenticatedUser, getSupabaseServerClient } from "@/lib/auth";
 import { decrypt } from "@/lib/encryption";
 import { buildWorkspaceCapabilitiesManifest, getAvailableThemesSummary } from "@/lib/workspace-capabilities";
+import { limitBioWords } from "@/lib/user-bio";
+
+interface TodoTaskInput {
+  id: string;
+  text: string;
+  completed?: boolean;
+  urgent?: boolean;
+  important?: boolean;
+  pinned?: boolean;
+}
+
+interface ChatMessageInput {
+  sender?: string;
+  text?: string;
+}
 
 export async function POST(request: Request) {
   try {
-    const { messages, query, todoTasks = [], pomodoroState, mode, userBio, clientApiKey, themeContext } = await request.json();
+    const { messages, todoTasks = [], pomodoroState, mode, userBio, clientApiKey, themeContext, selectedModel } = await request.json();
+    const requestedModel = typeof selectedModel === "string" && /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/.test(selectedModel)
+      ? selectedModel
+      : "";
 
     const user = await getAuthenticatedUser(request);
     let actualKey = "";
@@ -57,12 +75,15 @@ export async function POST(request: Request) {
           const supabase = getSupabaseServerClient(token);
           const { data } = await supabase.from("user_profiles").select("user_bio").eq("id", user.id).single();
           if (data?.user_bio) bioContext = data.user_bio;
-        } catch (e) {}
+        } catch {
+          // Ignore optional user bio lookup errors
+        }
       }
 
       // Bug #1: Sanitize user-supplied strings before injecting into AI prompt to prevent JSON/prompt injection
-      const safeBio = (bioContext || "General user seeking optimal task organization.").replace(/"/g, "'").slice(0, 800);
-      const safeTasks = todoTasks.map((t: any, idx: number) =>
+      const safeBio = limitBioWords(String(bioContext || "General user seeking optimal task organization.")).replace(/"/g, "'");
+      const typedTodoTasks = Array.isArray(todoTasks) ? (todoTasks as TodoTaskInput[]) : [];
+      const safeTasks = typedTodoTasks.map((t, idx) =>
         `${idx + 1}. ID: "${String(t.id)}" | Task: "${String(t.text).replace(/"/g, "'").slice(0, 200)}"`
       ).join("\n");
 
@@ -92,23 +113,29 @@ Return ONLY a valid JSON array. Each object MUST include:
       }
 
       try {
-        const response = await fetch(
-          `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${actualKey}`,
-          {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              contents: [{ parts: [{ text: categorizePrompt }] }],
-              generationConfig: {
-                response_mime_type: "application/json",
-                temperature: 0.1,
-              },
-            }),
-          }
-        );
+        const matrixModels = [...new Set([requestedModel, "gemini-2.5-flash"].filter(Boolean))];
+        let response: Response | null = null;
+        for (const modelName of matrixModels) {
+          response = await fetch(
+            `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${encodeURIComponent(actualKey)}`,
+            {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                contents: [{ parts: [{ text: categorizePrompt }] }],
+                generationConfig: {
+                  response_mime_type: "application/json",
+                  temperature: 0.1,
+                },
+              }),
+            }
+          );
+          if (response.ok) break;
+        }
 
         // Bug #2: Check HTTP status before parsing — avoids JSON.parse crash on 429/503 error pages
-        if (!response.ok) {
+        if (!response?.ok) {
+          if (!response) throw new Error("No available model could be tried.");
           const errBody = await response.text();
           console.error(`AI categorization HTTP error ${response.status}:`, errBody);
           return NextResponse.json(
@@ -119,7 +146,7 @@ Return ONLY a valid JSON array. Each object MUST include:
 
         const aiData = await response.json();
         const rawText = aiData?.candidates?.[0]?.content?.parts?.[0]?.text;
-        let classified: any[] = [];
+        let classified: Array<{ id: string; text: string; urgent: boolean; important: boolean }> = [];
         if (rawText) {
           try {
             const cleanText = rawText.replace(/```json/g, "").replace(/```/g, "").trim();
@@ -145,12 +172,13 @@ Return ONLY a valid JSON array. Each object MUST include:
       : "Active Theme: (not specified, defaults to current workspace theme)";
 
     const userBioInfo = userBio
-      ? `User Bio & Priority Context: "${String(userBio).replace(/"/g, "'").slice(0, 300)}"`
+      ? `User Bio & Priority Context: "${limitBioWords(String(userBio)).replace(/"/g, "'")}"`
       : "User Bio: (not set yet)";
 
-    const tasksSummary = todoTasks.length === 0 
+    const typedTodoTasks = Array.isArray(todoTasks) ? (todoTasks as TodoTaskInput[]) : [];
+    const tasksSummary = typedTodoTasks.length === 0 
       ? "No tasks currently in the todo list."
-      : todoTasks.map((t: any) => `- [${t.completed ? "x" : " "}] "${t.text}" (ID: ${t.id}, Urgent: ${t.urgent}, Important: ${t.important}, Pinned: ${t.pinned})`).join("\n");
+      : typedTodoTasks.map((t) => `- [${t.completed ? "x" : " "}] "${t.text}" (ID: ${t.id}, Urgent: ${t.urgent}, Important: ${t.important}, Pinned: ${t.pinned})`).join("\n");
 
     const pomoSummary = pomodoroState 
       ? `Mode: ${pomodoroState.mode}, Running: ${pomodoroState.isRunning}, Time Remaining: ${Math.floor(pomodoroState.timeRemaining / 60)}m ${pomodoroState.timeRemaining % 60}s, Linked Task ID: ${pomodoroState.activeTaskId || "none"}`
@@ -221,8 +249,9 @@ ${pomoSummary}
 ${capabilitiesManifest}
 `;
 
-    // Bug #3: Guard against empty messages array — Gemini requires at least 1 user message
-    const validMessages = messages.filter((m: any) => m.text && m.text.trim().length > 0);
+    // Bug #3: Guard against missing/non-array or empty messages — Gemini requires at least 1 user message
+    const typedMessages = Array.isArray(messages) ? (messages as ChatMessageInput[]) : [];
+    const validMessages = typedMessages.filter((m) => typeof m.text === "string" && m.text.trim().length > 0);
     if (validMessages.length === 0) {
       return NextResponse.json(
         { error: "No valid messages to process." },
@@ -230,21 +259,22 @@ ${capabilitiesManifest}
       );
     }
 
-    const contents = validMessages.map((m: any) => ({
+    const contents = validMessages.map((m) => ({
       role: m.sender === "user" ? "user" : "model",
-      parts: [{ text: m.text }]
+      parts: [{ text: m.text ?? "" }]
     }));
 
     const candidateModels = [
+      requestedModel,
       "gemini-2.5-flash",
       "gemini-2.0-flash",
       "gemini-1.5-flash-latest",
       "gemini-1.5-pro",
       "gemini-1.5-flash"
-    ];
+    ].filter((modelName, index, models) => modelName && models.indexOf(modelName) === index);
 
     let responseText = "";
-    let successfulModel = "gemini-3.5-flash";
+    let successfulModel = "";
     let lastError = "";
 
     for (const modelName of candidateModels) {
@@ -286,9 +316,10 @@ ${capabilitiesManifest}
           console.warn(`Model ${modelName} returned status ${response.status}:`, errBody);
           lastError = `${modelName} (${response.status})`;
         }
-      } catch (err: any) {
-        console.warn(`Model ${modelName} fetch error:`, err?.message);
-        lastError = `${modelName} error: ${err?.message}`;
+      } catch (err: unknown) {
+        const message = err instanceof Error ? err.message : String(err);
+        console.warn(`Model ${modelName} fetch error:`, message);
+        lastError = `${modelName} error: ${message}`;
       }
     }
 
@@ -338,7 +369,7 @@ ${capabilitiesManifest}
           actions: []
         };
       } else {
-        let cleanFallback = responseText.replace(/^\s*\{\s*"reply"\s*:\s*"/i, "").replace(/"\s*\}?\s*$/i, "").trim();
+        const cleanFallback = responseText.replace(/^\s*\{\s*"reply"\s*:\s*"/i, "").replace(/"\s*\}?\s*$/i, "").trim();
         result = {
           reply: cleanFallback || responseText,
           actions: []
@@ -356,7 +387,8 @@ ${capabilitiesManifest}
 
     return NextResponse.json({ ...result, modelUsed: successfulModel });
 
-  } catch (error: any) {
-    return NextResponse.json({ error: error.message || "Failed to process request" }, { status: 500 });
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : "Failed to process request";
+    return NextResponse.json({ error: message }, { status: 500 });
   }
 }

@@ -1,13 +1,15 @@
 "use client";
 
 import React, { useState, useRef, useEffect, useCallback, useImperativeHandle, forwardRef } from "react";
-import { ZoomIn, ZoomOut, Maximize2, Sparkles, HelpCircle, Move, Settings } from "lucide-react";
+import { ZoomIn, ZoomOut, Maximize2, Sparkles } from "lucide-react";
 import { CanvasTile } from "./canvas-tile";
 import { WorkspaceLoader } from "./workspace-loader";
 import { supabase } from "@/lib/supabase";
 import { calculateDuolingoStreak, formatLocalDate, FocusStats } from "@/lib/streak";
 import { playAlertSound, sendPomodoroNotification, AlertSoundType } from "@/lib/sound-notifications";
 import { useTheme, themes, ThemeType } from "@/lib/theme-context";
+import { limitBioWords } from "@/lib/user-bio";
+import { getPreferredGeminiModel } from "@/lib/gemini-model-cache";
 
 export interface ActionItem {
   id: string;
@@ -112,6 +114,10 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, InfiniteCanvasProps>
       timestamp: new Date()
     }
   ]);
+  const messagesRef = useRef<Message[]>(messages);
+  useEffect(() => {
+    messagesRef.current = messages;
+  }, [messages]);
   const [todoTasks, setTodoTasks] = useState<TodoTask[]>(isDemo ? [
     { id: "demo-1", text: "Set up your workspace layout", completed: false, urgent: true, important: true, pinned: true },
     { id: "demo-2", text: "Try the AI assistant below", completed: false, urgent: true, important: false, pinned: false },
@@ -141,7 +147,7 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, InfiniteCanvasProps>
   const widgetsSyncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Load profile state from Supabase on login or initial session load
-  const loadCloudProfile = useCallback(async (user: any) => {
+  const loadCloudProfile = useCallback(async (user: { id: string }) => {
     try {
       const { data, error } = await supabase
         .from("user_profiles")
@@ -178,13 +184,14 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, InfiniteCanvasProps>
             ];
             dbTasksRef.current = defaultTasks;
             setTodoTasks(defaultTasks);
+            localStorage.setItem("decdo-tasks", JSON.stringify(defaultTasks));
             await supabase.from("user_profiles").update({ tasks: defaultTasks }).eq("id", user.id);
           }
         }
 
         // 2. Sync widgets (auto-migrate 'Agent Chats' to 'Assistant')
         if (Array.isArray(data.widgets) && data.widgets.length > 0) {
-          const migrated = data.widgets.map((w: any) =>
+          const migrated = (data.widgets as WidgetData[]).map((w) =>
             w.type === "agent-chat" && (w.title === "Agent Chats" || !w.title)
               ? { ...w, title: "Assistant" }
               : w
@@ -239,8 +246,9 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, InfiniteCanvasProps>
           localStorage.setItem("decdo-media-settings", JSON.stringify(data.media_settings));
           window.dispatchEvent(new Event("decdo-media-settings-reloaded"));
         }
-        if ((data as any)?.saved_media_links) {
-          localStorage.setItem("decdo-custom-media-links", JSON.stringify((data as any).saved_media_links));
+        const profileWithLinks = data as typeof data & { saved_media_links?: unknown };
+        if (profileWithLinks.saved_media_links) {
+          localStorage.setItem("decdo-custom-media-links", JSON.stringify(profileWithLinks.saved_media_links));
           window.dispatchEvent(new Event("decdo-media-settings-reloaded"));
         }
 
@@ -309,9 +317,12 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, InfiniteCanvasProps>
             .from("user_profiles")
             .update({ pomo_settings: parsed, updated_at: new Date().toISOString() })
             .eq("id", userId)
-            .then(({ error }) => {
-              if (error) console.error("Error saving pomo settings:", error);
-            });
+            .then(
+              ({ error }) => {
+                if (error) console.warn("Error saving pomo settings:", error.message);
+              },
+              (err) => console.warn("Error saving pomo settings:", err)
+            );
         } catch (e) { }
       }
     };
@@ -325,9 +336,12 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, InfiniteCanvasProps>
             .from("user_profiles")
             .update({ media_settings: parsed, updated_at: new Date().toISOString() })
             .eq("id", userId)
-            .then(({ error }) => {
-              if (error) console.error("Error saving media settings:", error);
-            });
+            .then(
+              ({ error }) => {
+                if (error) console.warn("Error saving media settings:", error.message);
+              },
+              (err) => console.warn("Error saving media settings:", err)
+            );
         } catch (e) { }
       }
     };
@@ -341,9 +355,12 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, InfiniteCanvasProps>
             .from("user_profiles")
             .update({ todo_settings: parsed, updated_at: new Date().toISOString() })
             .eq("id", userId)
-            .then(({ error }) => {
-              if (error) console.error("Error saving todo settings:", error);
-            });
+            .then(
+              ({ error }) => {
+                if (error) console.warn("Error saving todo settings:", error.message);
+              },
+              (err) => console.warn("Error saving todo settings:", err)
+            );
         } catch (e) { }
       }
     };
@@ -429,9 +446,12 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, InfiniteCanvasProps>
         .from("user_profiles")
         .update({ chat_messages: messages, updated_at: new Date().toISOString() })
         .eq("id", userId)
-        .then(({ error }) => {
-          if (error) console.error("Error syncing chat messages:", error);
-        });
+        .then(
+          ({ error }) => {
+            if (error) console.warn("Error syncing chat messages:", error.message);
+          },
+          (err) => console.warn("Error syncing chat messages:", err)
+        );
     }, 600);
 
     return () => {
@@ -456,9 +476,12 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, InfiniteCanvasProps>
         .from("user_profiles")
         .update({ tasks: todoTasks, updated_at: new Date().toISOString() })
         .eq("id", userId)
-        .then(({ error }) => {
-          if (error) console.error("Error syncing tasks:", error);
-        });
+        .then(
+          ({ error }) => {
+            if (error) console.warn("Error syncing tasks:", error.message);
+          },
+          (err) => console.warn("Error syncing tasks:", err)
+        );
     }, 400);
 
     return () => {
@@ -480,9 +503,12 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, InfiniteCanvasProps>
         .from("user_profiles")
         .update({ widgets, updated_at: new Date().toISOString() })
         .eq("id", userId)
-        .then(({ error }) => {
-          if (error) console.error("Error syncing widgets:", error);
-        });
+        .then(
+          ({ error }) => {
+            if (error) console.warn("Error syncing widgets:", error.message);
+          },
+          (err) => console.warn("Error syncing widgets:", err)
+        );
     }, 500);
 
     return () => {
@@ -504,11 +530,14 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, InfiniteCanvasProps>
     autoStartFocus: false,
   });
   const [activePomoTaskId, setActivePomoTaskId] = useState<string | null>(null);
+  const lastRecordedCycleRef = useRef(0);
 
   // Record completed focus session side-effect (both local & cloud)
   useEffect(() => {
-    if (pomoState.completedCycles > 0) {
-      const focusMins = Math.round(pomoState.focusDuration / 60) || 25;
+    if (pomoState.completedCycles > lastRecordedCycleRef.current) {
+      const newlyCompleted = pomoState.completedCycles - lastRecordedCycleRef.current;
+      lastRecordedCycleRef.current = pomoState.completedCycles;
+      const focusMins = Math.max(1, Math.round(pomoState.focusDuration / 60)) * newlyCompleted;
 
       const statsStr = localStorage.getItem("decdo-focus-stats");
       let stats: FocusStats = { streak: 0, lastActiveDate: "", dailyMinutes: {} };
@@ -538,9 +567,12 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, InfiniteCanvasProps>
             .from("user_profiles")
             .update({ focus_stats: stats, updated_at: new Date().toISOString() })
             .eq("id", userId)
-            .then(({ error }) => {
-              if (error) console.error("Error syncing focus stats:", error);
-            });
+            .then(
+              ({ error }) => {
+                if (error) console.warn("Error syncing focus stats:", error.message);
+              },
+              (err) => console.warn("Error syncing focus stats:", err)
+            );
         }
       }
     }
@@ -653,7 +685,26 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, InfiniteCanvasProps>
   const scrollSessionTarget = useRef<HTMLElement | null>(null);
   const scrollSessionTimeout = useRef<NodeJS.Timeout | null>(null);
 
-  const executeActions = async (actions: any[]) => {
+  interface AgentAction {
+    type: string;
+    widgetType?: WidgetData["type"];
+    title?: string;
+    text?: string;
+    taskId?: string;
+    focusMins?: number;
+    breakMins?: number;
+    animationType?: string;
+    url?: string;
+    volume?: number;
+    playlistIndex?: number;
+    gridCol?: number;
+    gridRow?: number;
+    theme?: string;
+    accent?: string;
+    bio?: string;
+  }
+
+  const executeActions = async (actions: AgentAction[]) => {
     if (!actions || actions.length === 0) return;
 
     for (let i = 0; i < actions.length; i++) {
@@ -697,8 +748,9 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, InfiniteCanvasProps>
             break;
           case "add_widget":
             setWidgets((prev) => {
-              if (prev.some((w) => w.type === action.widgetType)) return prev;
-              const newId = action.widgetType === "pomodoro" ? "pomo-1" : "todo-1";
+              const targetType = action.widgetType || "todo";
+              if (prev.some((w) => w.type === targetType)) return prev;
+              const newId = targetType === "pomodoro" ? "pomo-1" : "todo-1";
 
               // Find first empty slot in 2x2 grid
               const occupied = new Set(prev.map(w => `${w.gridCol},${w.gridRow}`));
@@ -709,15 +761,15 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, InfiniteCanvasProps>
               else if (!occupied.has("1,2")) { gridCol = 1; gridRow = 2; }
               else if (!occupied.has("2,2")) { gridCol = 2; gridRow = 2; }
 
-              const widthVal = action.widgetType === "pomodoro" ? 468 : action.widgetType === "todo" ? 624 : 520;
-              const heightVal = action.widgetType === "pomodoro" ? 455 : action.widgetType === "todo" ? 680 : 416;
+              const widthVal = targetType === "pomodoro" ? 468 : targetType === "todo" ? 624 : 520;
+              const heightVal = targetType === "pomodoro" ? 455 : targetType === "todo" ? 680 : 416;
 
               return [
                 ...prev,
                 {
                   id: newId,
-                  type: action.widgetType,
-                  title: action.title || (action.widgetType === "pomodoro" ? "Focus Timer" : "Priority Todo List"),
+                  type: targetType,
+                  title: action.title || (targetType === "pomodoro" ? "Focus Timer" : "Priority Todo List"),
                   x: 150,
                   y: 100,
                   width: widthVal,
@@ -860,15 +912,22 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, InfiniteCanvasProps>
                 const oldRow = target.gridRow;
                 const occupant = prev.find(w => w.type !== widgetType && w.gridCol === targetCol && w.gridRow === targetRow);
 
-                if (occupant) {
-                  return prev.map(w => {
-                    if (w.type === widgetType) return { ...w, gridCol: targetCol, gridRow: targetRow };
-                    if (w.id === occupant.id) return { ...w, gridCol: oldCol, gridRow: oldRow };
-                    return w;
-                  });
-                } else {
-                  return prev.map(w => w.type === widgetType ? { ...w, gridCol: targetCol, gridRow: targetRow } : w);
-                }
+                const updated = occupant
+                  ? prev.map(w => {
+                      if (w.type === widgetType) return { ...w, gridCol: targetCol, gridRow: targetRow, isDragging: false };
+                      if (w.id === occupant.id) return { ...w, gridCol: oldCol, gridRow: oldRow, isDragging: false };
+                      return w;
+                    })
+                  : prev.map(w => w.type === widgetType ? { ...w, gridCol: targetCol, gridRow: targetRow, isDragging: false } : w);
+
+                const { colX, rowY } = getGridOffsets(updated);
+                const next = updated.map(w => ({
+                  ...w,
+                  x: colX[w.gridCol] ?? w.x,
+                  y: rowY[w.gridRow] ?? w.y,
+                }));
+                widgetsRef.current = next;
+                return next;
               });
             }
             break;
@@ -947,10 +1006,24 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, InfiniteCanvasProps>
             break;
           case "update_user_bio":
             if (typeof action.bio === "string") {
-              localStorage.setItem("decdo-user-bio", action.bio);
-              window.dispatchEvent(new CustomEvent("decdo-user-bio-updated", { detail: action.bio }));
-              if (userId) {
-                supabase.from("user_profiles").update({ user_bio: action.bio }).eq("id", userId);
+              const limitedBio = limitBioWords(action.bio);
+              if (isDemo) {
+                sessionStorage.setItem("decdo-demo-user-bio", limitedBio);
+              } else {
+                localStorage.setItem("decdo-user-bio", limitedBio);
+              }
+              window.dispatchEvent(new CustomEvent("decdo-user-bio-updated", { detail: limitedBio }));
+              if (userId && !isDemo) {
+                supabase
+                  .from("user_profiles")
+                  .update({ user_bio: limitedBio })
+                  .eq("id", userId)
+                  .then(
+                    ({ error }) => {
+                      if (error) console.warn("Error syncing user bio:", error.message);
+                    },
+                    (err) => console.warn("Error syncing user bio:", err)
+                  );
               }
             }
             break;
@@ -973,10 +1046,6 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, InfiniteCanvasProps>
       timestamp: new Date(),
     };
 
-    // Add user message to state
-    setMessages((prev) => [...prev, userMsg]);
-    focusWidget("agent-chat-1");
-
     const aiMsgId = `msg-ai-${Date.now()}`;
     const aiMsg: Message = {
       id: aiMsgId,
@@ -985,27 +1054,40 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, InfiniteCanvasProps>
       isTyping: true,
       timestamp: new Date(),
     };
-    setMessages((prev) => [...prev, aiMsg]);
 
-    // Retrieve last 15 messages for history context from state
-    // Extract history directly rather than inside setMessages updater to prevent StrictMode double-triggers
-    setMessages((prev) => {
-      const recentMessages = prev.filter(m => m.id !== aiMsgId).slice(-15);
+    const recentMessages = [...messagesRef.current, userMsg].slice(-15);
+    setMessages((prev) => [...prev, userMsg, aiMsg]);
+    focusWidget("agent-chat-1", 1.20);
 
-      const demoKey = isDemo ? (sessionStorage.getItem("decdo-demo-gemini-key") || "") : undefined;
+    const demoKey = isDemo ? (sessionStorage.getItem("decdo-demo-gemini-key") || "") : undefined;
+    const preferredModel = getPreferredGeminiModel(isDemo, userId);
 
-      supabase.auth.getSession().then(({ data: { session } }) => {
-        fetch("/api/chat", {
+    void (async () => {
+      try {
+        let accessToken = "";
+        if (!isDemo) {
+          try {
+            const { data: { session } } = await supabase.auth.getSession();
+            accessToken = session?.access_token || "";
+          } catch {
+            accessToken = "";
+          }
+        }
+
+        const res = await fetch("/api/chat", {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
-            "Authorization": `Bearer ${session?.access_token || ""}`
+            ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
           },
           body: JSON.stringify({
             messages: recentMessages,
             query: messageText,
             clientApiKey: demoKey,
-            userBio: typeof window !== "undefined" ? (localStorage.getItem("decdo-user-bio") || "") : "",
+            selectedModel: preferredModel,
+            userBio: typeof window !== "undefined"
+              ? (isDemo ? sessionStorage.getItem("decdo-demo-user-bio") : localStorage.getItem("decdo-user-bio")) || ""
+              : "",
             themeContext: {
               currentTheme: theme,
               currentAccent: accent
@@ -1019,57 +1101,53 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, InfiniteCanvasProps>
               activeTaskId: activePomoTaskId
             }
           })
-        })
-          .then(async (res) => {
-            const data = await res.json();
-            if (!res.ok) {
-              throw new Error(data.error || "Failed to query Gemini API");
-            }
+        });
 
-            const aiResponseText = data.reply || "Done!";
-            const actions = data.actions || [];
-            const modelUsed = data.modelUsed || "gemini-2.5-flash";
+        const data = await res.json();
+        if (!res.ok) {
+          throw new Error(data.error || "Failed to query Gemini API");
+        }
 
+        const aiResponseText = data.reply || "Done!";
+        const actions = data.actions || [];
+        const modelUsed = data.modelUsed || "gemini-2.5-flash";
+
+        if (typingIntervalRef.current) {
+          clearInterval(typingIntervalRef.current);
+        }
+
+        let currentText = "";
+        const charArray = aiResponseText.split("");
+        let charIndex = 0;
+
+        typingIntervalRef.current = setInterval(() => {
+          if (charIndex < charArray.length) {
+            currentText += charArray[charIndex];
+            setMessages((innerPrev) => innerPrev.map(m => m.id === aiMsgId ? { ...m, text: currentText, modelUsed } : m));
+            charIndex++;
+          } else {
             if (typingIntervalRef.current) {
               clearInterval(typingIntervalRef.current);
+              typingIntervalRef.current = null;
             }
+            setMessages((innerPrev) => innerPrev.map(m => m.id === aiMsgId ? { ...m, isTyping: false, modelUsed } : m));
 
-            let currentText = "";
-            const charArray = aiResponseText.split("");
-            let charIndex = 0;
-
-            typingIntervalRef.current = setInterval(() => {
-              if (charIndex < charArray.length) {
-                currentText += charArray[charIndex];
-                setMessages((innerPrev) => innerPrev.map(m => m.id === aiMsgId ? { ...m, text: currentText, modelUsed } : m));
-                charIndex++;
-              } else {
-                if (typingIntervalRef.current) {
-                  clearInterval(typingIntervalRef.current);
-                  typingIntervalRef.current = null;
-                }
-                setMessages((innerPrev) => innerPrev.map(m => m.id === aiMsgId ? { ...m, isTyping: false, modelUsed } : m));
-
-                // Run action list sequentially under the hood
-                if (actions.length > 0) {
-                  executeActions(actions);
-                }
-              }
-            }, 20);
-          })
-          .catch((err) => {
-            console.error(err);
-            const errMsg = err.message || "An error occurred while connecting to the Gemini AI Brain.";
-            setMessages((innerPrev) => innerPrev.map(m => m.id === aiMsgId ? {
-              ...m,
-              text: `Error: ${errMsg}`,
-              isTyping: false
-            } : m));
-          });
-      });
-
-      return prev;
-    });
+            // Run action list sequentially under the hood
+            if (actions.length > 0) {
+              executeActions(actions);
+            }
+          }
+        }, 20);
+      } catch (err: unknown) {
+        const errMsg = err instanceof Error ? err.message : "An error occurred while connecting to the Gemini AI Brain.";
+        console.warn("Chat request error:", errMsg);
+        setMessages((innerPrev) => innerPrev.map(m => m.id === aiMsgId ? {
+          ...m,
+          text: `Error: ${errMsg}`,
+          isTyping: false
+        } : m));
+      }
+    })();
   };
 
   const focusChatWidget = () => {
@@ -1508,11 +1586,15 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, InfiniteCanvasProps>
 
       if (!canvasRef.current) return;
 
-      const { colX, rowY } = getGridOffsets(currentWidgets);
+      const { colX, rowY, colWidths, rowHeights } = getGridOffsets(currentWidgets);
       const actualX = target.isDragging ? target.x : (colX[target.gridCol] ?? target.x);
       const actualY = target.isDragging ? target.y : (rowY[target.gridRow] ?? target.y);
-      const actualW = target.width || 500;
-      const actualH = target.height || 450;
+      const actualW = target.isDragging ? (target.width || 500) : (colWidths[target.gridCol] ?? target.width ?? 500);
+      const actualH = target.isDragging ? (target.height || 450) : (rowHeights[target.gridRow] ?? target.height ?? 450);
+
+      // Ensure overflow-hidden canvas container never retains browser-injected scroll offsets
+      if (canvasRef.current.scrollTop !== 0) canvasRef.current.scrollTop = 0;
+      if (canvasRef.current.scrollLeft !== 0) canvasRef.current.scrollLeft = 0;
 
       const rect = canvasRef.current.getBoundingClientRect();
       const viewportW = rect.width || window.innerWidth;
@@ -1524,7 +1606,7 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, InfiniteCanvasProps>
       const widgetCenterX = actualX + actualW / 2;
       const widgetCenterY = actualY + actualH / 2;
       // Use a stable, static target zoom level to prevent compounding/exponential multiplication on repeated focus.
-      // General focus actions use 1.10; custom focus (typing) uses its own static scale (e.g. 1.25).
+      // General focus actions use 1.10; custom focus (typing) uses its own static scale (e.g. 1.20).
       const targetZoom = customZoom || 1.10;
 
       const targetPanX = viewportCenterX - widgetCenterX * targetZoom;
@@ -1532,7 +1614,11 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, InfiniteCanvasProps>
 
       setZoom(targetZoom);
       setPan({ x: targetPanX, y: targetPanY });
-      setWidgets((prev) => prev.map((w) => w.id === target.id ? { ...w, isFocused: true } : { ...w, isFocused: false }));
+      setWidgets((prev) => {
+        const next = prev.map((w) => w.id === target.id ? { ...w, isFocused: true } : { ...w, isFocused: false });
+        widgetsRef.current = next;
+        return next;
+      });
     };
 
     performFocus(3);
@@ -1597,32 +1683,39 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, InfiniteCanvasProps>
 
       const occupant = prev.find(w => w.id !== id && w.gridCol === targetCol && w.gridRow === targetRow);
 
-      if (occupant) {
-        // Swap slots
-        return prev.map((w) => {
-          if (w.id === id) {
-            return { ...w, gridCol: targetCol, gridRow: targetRow, isDragging: false };
-          }
-          if (w.id === occupant.id) {
-            return { ...w, gridCol: oldCol, gridRow: oldRow };
-          }
-          return w;
-        });
-      } else {
-        // Move to target slot
-        return prev.map((w) => {
-          if (w.id === id) {
-            return { ...w, gridCol: targetCol, gridRow: targetRow, isDragging: false };
-          }
-          return w;
-        });
-      }
+      const updated = occupant
+        ? prev.map((w) => {
+            if (w.id === id) {
+              return { ...w, gridCol: targetCol, gridRow: targetRow, isDragging: false };
+            }
+            if (w.id === occupant.id) {
+              return { ...w, gridCol: oldCol, gridRow: oldRow, isDragging: false };
+            }
+            return w;
+          })
+        : prev.map((w) => {
+            if (w.id === id) {
+              return { ...w, gridCol: targetCol, gridRow: targetRow, isDragging: false };
+            }
+            return w;
+          });
+
+      const snappedOffsets = getGridOffsets(updated);
+      const next = updated.map((w) => ({
+        ...w,
+        x: snappedOffsets.colX[w.gridCol] ?? w.x,
+        y: snappedOffsets.rowY[w.gridRow] ?? w.y,
+      }));
+      widgetsRef.current = next;
+      return next;
     });
   };
 
   const handleWidgetMove = (id: string, x: number, y: number) => {
     setWidgets((prev) => {
-      return prev.map(w => w.id === id ? { ...w, x, y, isDragging: true, isFocused: true } : { ...w, isFocused: false });
+      const next = prev.map(w => w.id === id ? { ...w, x, y, isDragging: true, isFocused: true } : { ...w, isFocused: false });
+      widgetsRef.current = next;
+      return next;
     });
   };
 
@@ -1707,13 +1800,16 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, InfiniteCanvasProps>
       return;
     }
 
-    const userBio = localStorage.getItem("decdo-user-bio") || "";
+    const userBio = (isDemo
+      ? sessionStorage.getItem("decdo-demo-user-bio")
+      : localStorage.getItem("decdo-user-bio")) || "";
 
     try {
       const sessionRes = await supabase.auth.getSession();
       const token = sessionRes.data.session?.access_token;
 
       const demoKey = isDemo ? (sessionStorage.getItem("decdo-demo-gemini-key") || "") : undefined;
+      const preferredModel = getPreferredGeminiModel(isDemo, userId);
 
       const res = await fetch("/api/chat", {
         method: "POST",
@@ -1725,6 +1821,7 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, InfiniteCanvasProps>
           mode: "categorize_matrix",
           userBio,
           clientApiKey: demoKey,
+          selectedModel: preferredModel,
           todoTasks: uncompletedTasks,
         }),
       });
@@ -1735,7 +1832,7 @@ export const InfiniteCanvas = forwardRef<InfiniteCanvasRef, InfiniteCanvasProps>
           const mapById = new Map<string, { urgent: boolean; important: boolean }>();
           const mapByText = new Map<string, { urgent: boolean; important: boolean }>();
 
-          data.categorizedTasks.forEach((item: any) => {
+          data.categorizedTasks.forEach((item: { id?: unknown; text?: unknown; urgent?: unknown; important?: unknown }) => {
             if (typeof item.urgent === "boolean" && typeof item.important === "boolean") {
               if (item.id) mapById.set(String(item.id).toLowerCase(), { urgent: item.urgent, important: item.important });
               if (item.text) mapByText.set(String(item.text).toLowerCase().trim(), { urgent: item.urgent, important: item.important });

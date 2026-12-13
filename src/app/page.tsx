@@ -4,40 +4,21 @@ import React, { useState, useRef, useEffect } from "react";
 import { SettingsDrawer } from "@/components/settings-drawer";
 import { InfiniteCanvas, InfiniteCanvasRef } from "@/components/infinite-canvas";
 import { FloatingChatInput } from "@/components/floating-chat-input";
-import { supabase } from "@/lib/supabase";
+import { supabase, isSupabaseConfigured } from "@/lib/supabase";
 import { User } from "@supabase/supabase-js";
 import { 
   Flame, Sparkles, Loader2, KeyRound, Mail, Eye, EyeOff, Bot, 
-  ArrowRight, LayoutGrid, Music, X, User as UserIcon, Hash, RotateCcw
+  ArrowRight, LayoutGrid, Music, X, User as UserIcon, Hash, RotateCcw, Play
 } from "lucide-react";
 import { MotionBackground } from "@/components/landing/motion-background";
 import { WidgetSlideshow } from "@/components/landing/widget-slideshow";
-import { LandingFooter } from "@/components/landing/landing-footer";
+import { LandingFooter, GitHubIcon } from "@/components/landing/landing-footer";
+
+const GITHUB_REPO_URL = "https://github.com/neerajkumar-rs/decs_do";
 
 export default function Home() {
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const canvasRef = useRef<InfiniteCanvasRef>(null);
-
-  useEffect(() => {
-    const handleToggleDrawer = () => setIsDrawerOpen(prev => !prev);
-    const handleOpenAuth = (e?: Event) => {
-      const customEvent = e as CustomEvent;
-      if (customEvent?.detail?.mode) setAuthMode(customEvent.detail.mode);
-      else setAuthMode("register");
-      setShowAuthModal(true);
-    };
-    const handleExitDemo = () => {
-      setIsDemoMode(false);
-    };
-    window.addEventListener("decdo-toggle-settings-drawer", handleToggleDrawer);
-    window.addEventListener("decdo-open-auth", handleOpenAuth);
-    window.addEventListener("decdo-exit-demo", handleExitDemo);
-    return () => {
-      window.removeEventListener("decdo-toggle-settings-drawer", handleToggleDrawer);
-      window.removeEventListener("decdo-open-auth", handleOpenAuth);
-      window.removeEventListener("decdo-exit-demo", handleExitDemo);
-    };
-  }, []);
 
   // Authentication State
   const [user, setUser] = useState<User | null>(null);
@@ -45,7 +26,10 @@ export default function Home() {
   const [isResettingPassword, setIsResettingPassword] = useState(false);
   const [isSettingUpInvite, setIsSettingUpInvite] = useState(false);
   const [isDemoMode, setIsDemoMode] = useState(false);
-  
+
+  // Landing Promo Video Modal State
+  const [showPromoModal, setShowPromoModal] = useState(false);
+
   // Auth Form State
   const [showAuthModal, setShowAuthModal] = useState(false);
   const [authMode, setAuthMode] = useState<"login" | "register" | "forgot" | "reset" | "setup_invite" | "otp_request" | "otp_verify">("login");
@@ -62,6 +46,37 @@ export default function Home() {
   const [otp, setOtp] = useState(["", "", "", "", "", ""]);
   const [otpResendCooldown, setOtpResendCooldown] = useState(0);
   const otpInputRefs = useRef<(HTMLInputElement | null)[]>([]);
+
+  useEffect(() => {
+    const handleToggleDrawer = () => setIsDrawerOpen(prev => !prev);
+    const handleOpenAuth = (e?: Event) => {
+      const customEvent = e as CustomEvent;
+      if (customEvent?.detail?.mode) setAuthMode(customEvent.detail.mode);
+      else setAuthMode("register");
+      setShowAuthModal(true);
+    };
+    const handleExitDemo = () => {
+      window.dispatchEvent(new CustomEvent("decdo-demo-mode-changed", { detail: false }));
+      setIsDemoMode(false);
+    };
+    window.addEventListener("decdo-toggle-settings-drawer", handleToggleDrawer);
+    window.addEventListener("decdo-open-auth", handleOpenAuth);
+    window.addEventListener("decdo-exit-demo", handleExitDemo);
+    return () => {
+      window.removeEventListener("decdo-toggle-settings-drawer", handleToggleDrawer);
+      window.removeEventListener("decdo-open-auth", handleOpenAuth);
+      window.removeEventListener("decdo-exit-demo", handleExitDemo);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!showPromoModal) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setShowPromoModal(false);
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [showPromoModal]);
 
   const resetFormState = () => {
     setEmail("");
@@ -120,6 +135,7 @@ export default function Home() {
     const inviteActiveRef = { current: isInvite };
 
     // Gracefully catch auth errors in URL (e.g. expired confirmation links or invalid tokens)
+    let errorTimer: ReturnType<typeof setTimeout> | null = null;
     if (typeof window !== "undefined") {
       const searchParams = new URLSearchParams(window.location.search);
       const hashParams = hash.startsWith("#") ? new URLSearchParams(hash.substring(1)) : null;
@@ -128,12 +144,14 @@ export default function Home() {
       if (urlError) {
         window.history.replaceState(null, "", window.location.pathname);
         const friendlyMsg = decodeURIComponent(urlError.replace(/\+/g, " "));
-        setErrorMsg(
-          friendlyMsg.toLowerCase().includes("expired")
-            ? "Your email verification or reset link has expired. Please sign in or request a new one."
-            : friendlyMsg
-        );
-        setShowAuthModal(true);
+        errorTimer = setTimeout(() => {
+          setErrorMsg(
+            friendlyMsg.toLowerCase().includes("expired")
+              ? "Your email verification or reset link has expired. Please sign in or request a new one."
+              : friendlyMsg
+          );
+          setShowAuthModal(true);
+        }, 0);
       }
     }
 
@@ -151,6 +169,14 @@ export default function Home() {
         console.warn("Failed to ensure user profile:", e);
       }
     };
+
+    if (!isSupabaseConfigured) {
+      const doneTimer = setTimeout(() => setLoading(false), 0);
+      return () => {
+        if (errorTimer) clearTimeout(errorTimer);
+        clearTimeout(doneTimer);
+      };
+    }
 
     // Check active session
     supabase.auth.getSession().then(({ data: { session } }) => {
@@ -205,7 +231,10 @@ export default function Home() {
       }
     });
 
-    return () => subscription.unsubscribe();
+    return () => {
+      if (errorTimer) clearTimeout(errorTimer);
+      subscription.unsubscribe();
+    };
   }, []);
 
   const toggleDrawer = () => {
@@ -410,11 +439,253 @@ export default function Home() {
           setShowAuthModal(false);
         }, 1500);
       }
-    } catch (err: any) {
-      setErrorMsg(err.message || "An unexpected error occurred connecting to Supabase.");
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : "An unexpected error occurred connecting to Supabase.";
+      setErrorMsg(message);
     } finally {
       setAuthLoading(false);
     }
+  };
+
+  const renderAuthModal = (zIndexClass = "z-50") => {
+    if (!showAuthModal) return null;
+    return (
+      <div className={`fixed inset-0 ${zIndexClass} flex items-center justify-center px-4 bg-black/40 backdrop-blur-md`}>
+        <div className="bg-[#0b2b2f] border border-white/10 shadow-2xl p-8 rounded-3xl w-full max-w-md flex flex-col gap-6 relative animate-scale-up">
+          <button
+            onClick={() => { setShowAuthModal(false); resetFormState(); }}
+            className="absolute top-5 right-5 h-8 w-8 rounded-full bg-white/5 hover:bg-white/10 flex items-center justify-center cursor-pointer transition-colors border border-white/5"
+            title="Close"
+          >
+            <X size={14} className="text-white/70" />
+          </button>
+
+          <div className="flex flex-col gap-1 border-b border-white/5 pb-4 pr-6">
+            <h2 className="text-lg font-black uppercase tracking-wider text-white/95">
+              {authMode === "login" && "Sign In"}
+              {authMode === "register" && "Create Account"}
+              {authMode === "forgot" && "Reset Password"}
+              {authMode === "reset" && "Update Password"}
+              {authMode === "setup_invite" && "Complete Account Setup"}
+              {authMode === "otp_request" && "Email Sign In"}
+              {authMode === "otp_verify" && "Enter Your Code"}
+            </h2>
+            <div className="flex items-center gap-1.5 text-[11px] text-white/40 font-semibold">
+              {authMode === "forgot" ? (
+                <button
+                  type="button"
+                  onClick={() => { setAuthMode("login"); resetFormState(); }}
+                  className="text-primary hover:underline cursor-pointer font-bold"
+                >
+                  Back to Sign In
+                </button>
+              ) : authMode === "reset" ? (
+                <span>Provide your new credentials.</span>
+              ) : authMode === "setup_invite" ? (
+                <span>Set up your profile name and password to get started.</span>
+              ) : authMode === "otp_request" ? (
+                <button
+                  type="button"
+                  onClick={() => { setAuthMode("login"); resetFormState(); }}
+                  className="text-primary hover:underline cursor-pointer font-bold"
+                >
+                  Back to Sign In
+                </button>
+              ) : authMode === "otp_verify" ? (
+                <span>Code sent to <strong className="text-white/60">{otpEmail}</strong></span>
+              ) : (
+                <>
+                  <span>{authMode === "login" ? "New user?" : "Have an account?"}</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAuthMode(authMode === "login" ? "register" : "login");
+                      resetFormState();
+                    }}
+                    className="text-primary hover:underline cursor-pointer font-bold"
+                  >
+                    {authMode === "login" ? "Register instead" : "Sign in here"}
+                  </button>
+                </>
+              )}
+            </div>
+          </div>
+
+          {errorMsg && (
+            <div className="bg-red-500/10 border border-red-500/20 text-red-400 p-3.5 rounded-xl text-[11px] font-semibold leading-relaxed max-h-24 overflow-y-auto">
+              {errorMsg}
+            </div>
+          )}
+
+          {successMsg && (
+            <div className="bg-green-500/10 border border-green-500/20 text-green-400 p-3.5 rounded-xl text-[11px] font-semibold leading-relaxed">
+              {successMsg}
+            </div>
+          )}
+
+          <form onSubmit={handleAuthSubmit} className="flex flex-col gap-4">
+            {(authMode === "register" || authMode === "setup_invite") && (
+              <div className="flex flex-col gap-1.5 animate-fade-in">
+                <label className="text-[10px] font-black text-white/40 uppercase tracking-widest pl-1">Full Name / Display Name</label>
+                <div className="relative flex items-center">
+                  <UserIcon size={13} className="absolute left-3 text-white/30" />
+                  <input
+                    type="text"
+                    required
+                    value={displayName}
+                    onChange={(e) => setDisplayName(e.target.value)}
+                    placeholder="John Doe"
+                    className="w-full bg-black/25 border border-white/10 pl-9 pr-3 py-2.5 rounded-xl text-xs outline-none focus:border-primary/50 text-white placeholder-white/20 transition-all font-semibold"
+                  />
+                </div>
+              </div>
+            )}
+
+            {authMode !== "reset" && authMode !== "setup_invite" && authMode !== "otp_verify" && (
+              <div className="flex flex-col gap-1.5">
+                <label className="text-[10px] font-black text-white/40 uppercase tracking-widest pl-1">Email Address</label>
+                <div className="relative flex items-center">
+                  <Mail size={13} className="absolute left-3 text-white/30" />
+                  <input
+                    type="email"
+                    required
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="name@example.com"
+                    className="w-full bg-black/25 border border-white/10 pl-9 pr-3 py-2.5 rounded-xl text-xs outline-none focus:border-primary/50 text-white placeholder-white/20 transition-all font-semibold"
+                  />
+                </div>
+              </div>
+            )}
+
+            {authMode === "otp_verify" && (
+              <div className="flex flex-col items-center gap-5 py-2">
+                <div className="flex items-center gap-2 text-[10px] font-black text-white/40 uppercase tracking-widest">
+                  <Hash size={11} />
+                  <span>Enter 6-Digit Code</span>
+                </div>
+                <div className="flex gap-2.5">
+                  {otp.map((digit, i) => (
+                    <input
+                      key={i}
+                      ref={el => { otpInputRefs.current[i] = el; }}
+                      type="text"
+                      inputMode="numeric"
+                      maxLength={1}
+                      value={digit}
+                      onChange={(e) => handleOtpInput(i, e.target.value)}
+                      onKeyDown={(e) => handleOtpKeyDown(i, e)}
+                      onPaste={i === 0 ? handleOtpPaste : undefined}
+                      className="w-11 h-13 text-center text-xl font-black bg-black/30 border-2 border-white/10 rounded-xl outline-none focus:border-primary text-primary transition-all caret-transparent"
+                      style={{ height: "52px" }}
+                    />
+                  ))}
+                </div>
+                <div className="text-[11px] text-white/40 font-semibold">
+                  {otpResendCooldown > 0 ? (
+                    <span>Resend code in <strong className="text-white/60">{otpResendCooldown}s</strong></span>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        setErrorMsg("");
+                        try {
+                          const { error } = await supabase.auth.signInWithOtp({
+                            email: otpEmail,
+                            options: { shouldCreateUser: false },
+                          });
+                          if (error) { setErrorMsg(error.message); return; }
+                          setOtpResendCooldown(60);
+                          setSuccessMsg("New code sent!");
+                          setTimeout(() => setSuccessMsg(""), 2500);
+                        } catch (err: unknown) {
+                          setErrorMsg(err instanceof Error ? err.message : "Failed to resend code.");
+                        }
+                      }}
+                      className="flex items-center gap-1.5 text-primary hover:underline cursor-pointer font-bold"
+                    >
+                      <RotateCcw size={10} />
+                      Resend Code
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {authMode !== "forgot" && authMode !== "otp_request" && authMode !== "otp_verify" && (
+              <div className="flex flex-col gap-1.5 animate-fade-in">
+                <div className="flex justify-between items-center pl-1 pr-1">
+                  <label className="text-[10px] font-black text-white/40 uppercase tracking-widest">
+                    {authMode === "setup_invite" ? "Choose Password" : authMode === "reset" ? "New Password" : "Password"}
+                  </label>
+                  {authMode === "login" && (
+                    <button
+                      type="button"
+                      onClick={() => { setAuthMode("forgot"); resetFormState(); }}
+                      className="text-[10px] font-bold text-primary hover:underline cursor-pointer"
+                    >
+                      Forgot Password?
+                    </button>
+                  )}
+                </div>
+                <div className="relative flex items-center">
+                  <KeyRound size={13} className="absolute left-3 text-white/30" />
+                  <input
+                    type={showPassword ? "text" : "password"}
+                    required
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder="••••••••"
+                    className="w-full bg-black/25 border border-white/10 pl-9 pr-10 py-2.5 rounded-xl text-xs outline-none focus:border-primary/50 text-white placeholder-white/20 transition-all font-semibold"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword(!showPassword)}
+                    className="absolute right-3 text-white/30 hover:text-white/50 cursor-pointer"
+                  >
+                    {showPassword ? <EyeOff size={13} /> : <Eye size={13} />}
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {authMode === "login" && (
+              <button
+                type="button"
+                onClick={() => { setAuthMode("otp_request"); resetFormState(); }}
+                className="flex items-center justify-center gap-2 w-full py-2.5 bg-white/5 border border-white/10 hover:border-primary/30 hover:bg-primary/5 text-[11px] font-bold text-white/50 hover:text-primary uppercase tracking-widest rounded-xl transition-all cursor-pointer"
+              >
+                <Hash size={11} />
+                Sign In With Email Code
+              </button>
+            )}
+
+            <button
+              type="submit"
+              disabled={authLoading}
+              className="w-full py-3.5 bg-primary text-primary-foreground font-black text-xs uppercase tracking-widest rounded-xl hover:bg-primary/95 transition-colors shadow-lg shadow-primary/10 flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+            >
+              {authLoading ? (
+                <>
+                  <Loader2 size={13} className="animate-spin" />
+                  <span>Processing...</span>
+                </>
+              ) : (
+                <span>
+                  {authMode === "login" && "Access Workspace"}
+                  {authMode === "register" && "Create Workspace"}
+                  {authMode === "forgot" && "Send Reset Link"}
+                  {authMode === "reset" && "Update Password"}
+                  {authMode === "setup_invite" && "Complete Setup"}
+                  {authMode === "otp_request" && "Send Code"}
+                  {authMode === "otp_verify" && "Verify & Sign In"}
+                </span>
+              )}
+            </button>
+          </form>
+        </div>
+      </div>
+    );
   };
 
   // 1. Loading State — only shown when a user session exists (i.e. a logged-in user
@@ -448,52 +719,7 @@ export default function Home() {
         />
 
         {/* Auth Modal (sign-up prompt from demo) */}
-        {showAuthModal && (
-          <div className="fixed inset-0 z-[300] flex items-center justify-center px-4 bg-black/40 backdrop-blur-md">
-            <div className="bg-[#0b2b2f] border border-white/10 shadow-2xl p-8 rounded-3xl w-full max-w-md flex flex-col gap-6 relative">
-              <button
-                onClick={() => { setShowAuthModal(false); resetFormState(); }}
-                className="absolute top-5 right-5 h-8 w-8 rounded-full bg-white/5 hover:bg-white/10 flex items-center justify-center cursor-pointer border border-white/5"
-              >
-                <X size={14} className="text-white/70" />
-              </button>
-              <div className="flex flex-col gap-1 border-b border-white/5 pb-4">
-                <h2 className="text-lg font-black uppercase tracking-wider text-white/95">Create Account</h2>
-                <p className="text-[11px] text-white/40 font-semibold">Save your workspace, sync across devices, and unlock all features.</p>
-              </div>
-              {errorMsg && <div className="bg-red-500/10 border border-red-500/20 text-red-400 p-3.5 rounded-xl text-[11px] font-semibold">{errorMsg}</div>}
-              <form onSubmit={handleAuthSubmit} className="flex flex-col gap-4">
-                <div className="flex flex-col gap-1.5">
-                  <label className="text-[10px] font-black text-white/40 uppercase tracking-widest pl-1">Email Address</label>
-                  <div className="relative flex items-center">
-                    <Mail size={13} className="absolute left-3 text-white/30" />
-                    <input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="name@example.com"
-                      className="w-full bg-black/25 border border-white/10 pl-9 pr-3 py-2.5 rounded-xl text-xs outline-none focus:border-primary/50 text-white placeholder-white/20 font-semibold" />
-                  </div>
-                </div>
-                <div className="flex flex-col gap-1.5">
-                  <label className="text-[10px] font-black text-white/40 uppercase tracking-widest pl-1">Password</label>
-                  <div className="relative flex items-center">
-                    <KeyRound size={13} className="absolute left-3 text-white/30" />
-                    <input type={showPassword ? "text" : "password"} required value={password} onChange={(e) => setPassword(e.target.value)} placeholder="••••••••"
-                      className="w-full bg-black/25 border border-white/10 pl-9 pr-10 py-2.5 rounded-xl text-xs outline-none focus:border-primary/50 text-white placeholder-white/20 font-semibold" />
-                    <button type="button" onClick={() => setShowPassword(!showPassword)} className="absolute right-3 text-white/30 hover:text-white/50 cursor-pointer">
-                      {showPassword ? <EyeOff size={13} /> : <Eye size={13} />}
-                    </button>
-                  </div>
-                </div>
-                <button type="submit" disabled={authLoading}
-                  className="w-full py-3.5 bg-primary text-primary-foreground font-black text-xs uppercase tracking-widest rounded-xl hover:bg-primary/95 transition-colors shadow-lg cursor-pointer disabled:opacity-50 flex items-center justify-center gap-2">
-                  {authLoading ? <><Loader2 size={13} className="animate-spin" /><span>Creating...</span></> : <span>Create Free Account</span>}
-                </button>
-                <p className="text-center text-[11px] text-white/40">
-                  Already have an account?{" "}
-                  <button type="button" onClick={() => setAuthMode("login")} className="text-primary hover:underline cursor-pointer font-bold">Sign In</button>
-                </p>
-              </form>
-            </div>
-          </div>
-        )}
+        {renderAuthModal("z-[300]")}
       </div>
     );
   }
@@ -514,7 +740,17 @@ export default function Home() {
             <span className="text-lg font-black tracking-tight uppercase">DECS.DO</span>
           </div>
 
-          <div className="flex items-center gap-4">
+          <div className="flex items-center gap-3 sm:gap-4">
+            <a
+              href={GITHUB_REPO_URL}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 hover:border-primary/40 text-xs font-bold text-white/80 hover:text-primary transition-all cursor-pointer"
+              title="View DECS.DO on GitHub"
+            >
+              <GitHubIcon size={14} />
+              <span className="hidden sm:inline">GitHub</span>
+            </a>
             <button 
               onClick={() => {
                 setAuthMode("login");
@@ -540,9 +776,16 @@ export default function Home() {
 
         {/* 2. Hero Section */}
         <main className="w-full max-w-7xl mx-auto px-6 py-12 flex-1 flex flex-col justify-center items-center text-center z-10 relative">
-          <div className="inline-flex items-center gap-2 px-3 py-1 bg-white/5 border border-white/10 rounded-full text-[10px] font-black uppercase tracking-widest text-primary/80 mb-6 animate-fade-in">
-            <Sparkles size={11} /> Next-Gen AI Workspace
-          </div>
+          <a
+            href={GITHUB_REPO_URL}
+            target="_blank"
+            rel="noreferrer"
+            className="inline-flex items-center gap-2 px-3.5 py-1 bg-white/5 hover:bg-white/10 border border-white/10 hover:border-primary/40 rounded-full text-[10px] font-black uppercase tracking-widest text-primary/90 mb-6 animate-fade-in transition-all"
+          >
+            <Sparkles size={11} />
+            <span>Open Source AI Workspace • MIT</span>
+            <GitHubIcon size={11} className="text-white/70" />
+          </a>
 
           <h1 className="text-4xl md:text-6xl font-black tracking-tight text-white uppercase max-w-3xl leading-tight bg-gradient-to-b from-white via-white to-white/70 bg-clip-text text-transparent">
             The Intelligent Canvas for Focused Minds
@@ -552,30 +795,41 @@ export default function Home() {
             A secure, zoomable cockpit combining automated AI orchestration, reactive Pomodoro timers, dynamic todo boards, and ambient soundscapes. Keep your focus locked.
           </p>
 
-          <div className="flex flex-col sm:flex-row gap-4 mt-10">
+          <div className="flex flex-wrap justify-center gap-3.5 sm:gap-4 mt-10">
             <button 
               onClick={() => {
                 setAuthMode("login");
                 setShowAuthModal(true);
                 setErrorMsg("");
               }}
-              className="px-8 py-3.5 bg-primary hover:bg-primary/95 text-primary-foreground text-xs font-black uppercase tracking-widest rounded-xl transition-all shadow-lg shadow-primary/15 flex items-center gap-2 cursor-pointer group"
+              className="px-7 py-3.5 bg-primary hover:bg-primary/95 text-primary-foreground text-xs font-black uppercase tracking-widest rounded-xl transition-all shadow-lg shadow-primary/15 flex items-center gap-2 cursor-pointer group"
             >
               <span>Launch Workspace</span>
               <ArrowRight size={13} className="group-hover:translate-x-1 transition-transform" />
             </button>
 
             <button
-              onClick={() => setIsDemoMode(true)}
-              className="px-8 py-3.5 bg-white/10 hover:bg-white/15 border border-white/20 hover:border-amber-400/50 text-xs font-black uppercase tracking-widest rounded-xl transition-all flex items-center justify-center gap-2 cursor-pointer group text-amber-300 hover:text-amber-200"
+              onClick={() => {
+                window.dispatchEvent(new CustomEvent("decdo-demo-mode-changed", { detail: true }));
+                setIsDemoMode(true);
+              }}
+              className="px-7 py-3.5 bg-white/10 hover:bg-white/15 border border-white/20 hover:border-amber-400/50 text-xs font-black uppercase tracking-widest rounded-xl transition-all flex items-center justify-center gap-2 cursor-pointer group text-amber-300 hover:text-amber-200"
             >
               <Sparkles size={13} className="group-hover:animate-pulse" />
               <span>Try Live Demo</span>
             </button>
+
+            <button
+              onClick={() => setShowPromoModal(true)}
+              className="px-7 py-3.5 bg-white/5 hover:bg-primary/15 border border-white/15 hover:border-primary/50 text-xs font-black uppercase tracking-widest rounded-xl transition-all flex items-center justify-center gap-2 cursor-pointer group text-white hover:text-primary"
+            >
+              <Play size={13} className="fill-current group-hover:scale-110 transition-transform" />
+              <span>Watch Demo</span>
+            </button>
             
             <a 
               href="#showcase" 
-              className="px-8 py-3.5 bg-white/5 border border-white/10 hover:border-white/20 text-xs font-bold uppercase tracking-wider rounded-xl transition-all flex items-center justify-center cursor-pointer"
+              className="px-7 py-3.5 bg-white/5 border border-white/10 hover:border-white/20 text-xs font-bold uppercase tracking-wider rounded-xl transition-all flex items-center justify-center cursor-pointer"
             >
               Explore Widgets
             </a>
@@ -644,249 +898,50 @@ export default function Home() {
         {/* 5. Modern Footer */}
         <LandingFooter />
 
-        {/* 5. Authentication Overlay Modal */}
-        {showAuthModal && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center px-4 bg-black/40 backdrop-blur-md">
-            {/* Modal Container */}
-            <div className="bg-[#0b2b2f] border border-white/10 shadow-2xl p-8 rounded-3xl w-full max-w-md flex flex-col gap-6 relative animate-scale-up">
-              
-              {/* Close Button */}
-              <button 
-                onClick={() => { setShowAuthModal(false); resetFormState(); }}
-                className="absolute top-5 right-5 h-8 w-8 rounded-full bg-white/5 hover:bg-white/10 flex items-center justify-center cursor-pointer transition-colors border border-white/5"
-                title="Close"
-              >
-                <X size={14} className="text-white/70" />
-              </button>
-
-              <div className="flex flex-col gap-1 border-b border-white/5 pb-4 pr-6">
-                <h2 className="text-lg font-black uppercase tracking-wider text-white/95">
-                  {authMode === "login" && "Sign In"}
-                  {authMode === "register" && "Create Account"}
-                  {authMode === "forgot" && "Reset Password"}
-                  {authMode === "reset" && "Update Password"}
-                  {authMode === "setup_invite" && "Complete Account Setup"}
-                  {authMode === "otp_request" && "Email Sign In"}
-                  {authMode === "otp_verify" && "Enter Your Code"}
-                </h2>
-                <div className="flex items-center gap-1.5 text-[11px] text-white/40 font-semibold">
-                  {authMode === "forgot" ? (
-                    <button 
-                      type="button"
-                      onClick={() => { setAuthMode("login"); resetFormState(); }}
-                      className="text-primary hover:underline cursor-pointer font-bold"
-                    >
-                      Back to Sign In
-                    </button>
-                  ) : authMode === "reset" ? (
-                    <span>Provide your new credentials.</span>
-                  ) : authMode === "setup_invite" ? (
-                    <span>Set up your profile name and password to get started.</span>
-                  ) : authMode === "otp_request" ? (
-                    <button
-                      type="button"
-                      onClick={() => { setAuthMode("login"); resetFormState(); }}
-                      className="text-primary hover:underline cursor-pointer font-bold"
-                    >
-                      Back to Sign In
-                    </button>
-                  ) : authMode === "otp_verify" ? (
-                    <span>Code sent to <strong className="text-white/60">{otpEmail}</strong></span>
-                  ) : (
-                    <>
-                      <span>{authMode === "login" ? "New user?" : "Have an account?"}</span>
-                      <button 
-                        type="button"
-                        onClick={() => {
-                          setAuthMode(authMode === "login" ? "register" : "login");
-                          resetFormState();
-                        }}
-                        className="text-primary hover:underline cursor-pointer font-bold"
-                      >
-                        {authMode === "login" ? "Register instead" : "Sign in here"}
-                      </button>
-                    </>
-                  )}
+        {/* Promo Video Modal */}
+        {showPromoModal && (
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center px-4 bg-black/75 backdrop-blur-md"
+            onClick={() => setShowPromoModal(false)}
+          >
+            <div
+              className="bg-[#0b2b2f] border border-white/15 shadow-2xl p-4 sm:p-6 rounded-3xl w-full max-w-4xl flex flex-col gap-4 relative animate-scale-up"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-center justify-between gap-4">
+                <div className="flex items-center gap-2.5">
+                  <div className="h-8 w-8 rounded-xl bg-primary/15 border border-primary/30 flex items-center justify-center text-primary">
+                    <Play size={14} className="fill-current" />
+                  </div>
+                  <div>
+                    <h2 className="text-sm font-black uppercase tracking-wider text-white">DECS.DO Product Tour</h2>
+                    <p className="text-[11px] text-white/45 font-medium">Infinite canvas, AI orchestrator, Pomodoro engine & ambient player</p>
+                  </div>
                 </div>
-              </div>
-
-              {errorMsg && (
-                <div className="bg-red-500/10 border border-red-500/20 text-red-400 p-3.5 rounded-xl text-[11px] font-semibold leading-relaxed max-h-24 overflow-y-auto">
-                  {errorMsg}
-                </div>
-              )}
-
-              {successMsg && (
-                <div className="bg-green-500/10 border border-green-500/20 text-green-400 p-3.5 rounded-xl text-[11px] font-semibold leading-relaxed">
-                  {successMsg}
-                </div>
-              )}
-
-              <form onSubmit={handleAuthSubmit} className="flex flex-col gap-4">
-                {/* Full Name field (Register & Setup Invite) */}
-                {(authMode === "register" || authMode === "setup_invite") && (
-                  <div className="flex flex-col gap-1.5 animate-fade-in">
-                    <label className="text-[10px] font-black text-white/40 uppercase tracking-widest pl-1">Full Name / Display Name</label>
-                    <div className="relative flex items-center">
-                      <UserIcon size={13} className="absolute left-3 text-white/30" />
-                      <input
-                        type="text"
-                        required
-                        value={displayName}
-                        onChange={(e) => setDisplayName(e.target.value)}
-                        placeholder="John Doe"
-                        className="w-full bg-black/25 border border-white/10 pl-9 pr-3 py-2.5 rounded-xl text-xs outline-none focus:border-primary/50 text-white placeholder-white/20 transition-all font-semibold"
-                      />
-                    </div>
-                  </div>
-                )}
-
-                {/* Email field */}
-                {authMode !== "reset" && authMode !== "setup_invite" && authMode !== "otp_verify" && (
-                  <div className="flex flex-col gap-1.5">
-                    <label className="text-[10px] font-black text-white/40 uppercase tracking-widest pl-1">Email Address</label>
-                    <div className="relative flex items-center">
-                      <Mail size={13} className="absolute left-3 text-white/30" />
-                      <input
-                        type="email"
-                        required
-                        value={email}
-                        onChange={(e) => setEmail(e.target.value)}
-                        placeholder="name@example.com"
-                        className="w-full bg-black/25 border border-white/10 pl-9 pr-3 py-2.5 rounded-xl text-xs outline-none focus:border-primary/50 text-white placeholder-white/20 transition-all font-semibold"
-                      />
-                    </div>
-                  </div>
-                )}
-
-                {/* OTP 6-box input (otp_verify mode) */}
-                {authMode === "otp_verify" && (
-                  <div className="flex flex-col items-center gap-5 py-2">
-                    <div className="flex items-center gap-2 text-[10px] font-black text-white/40 uppercase tracking-widest">
-                      <Hash size={11} />
-                      <span>Enter 6-Digit Code</span>
-                    </div>
-                    <div className="flex gap-2.5">
-                      {otp.map((digit, i) => (
-                        <input
-                          key={i}
-                          ref={el => { otpInputRefs.current[i] = el; }}
-                          type="text"
-                          inputMode="numeric"
-                          maxLength={1}
-                          value={digit}
-                          onChange={(e) => handleOtpInput(i, e.target.value)}
-                          onKeyDown={(e) => handleOtpKeyDown(i, e)}
-                          onPaste={i === 0 ? handleOtpPaste : undefined}
-                          className="w-11 h-13 text-center text-xl font-black bg-black/30 border-2 border-white/10 rounded-xl outline-none focus:border-primary text-primary transition-all caret-transparent"
-                          style={{ height: "52px" }}
-                        />
-                      ))}
-                    </div>
-                    {/* Resend code */}
-                    <div className="text-[11px] text-white/40 font-semibold">
-                      {otpResendCooldown > 0 ? (
-                        <span>Resend code in <strong className="text-white/60">{otpResendCooldown}s</strong></span>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={async () => {
-                            setErrorMsg("");
-                            const { error } = await supabase.auth.signInWithOtp({
-                              email: otpEmail,
-                              options: { shouldCreateUser: false },
-                            });
-                            if (error) { setErrorMsg(error.message); return; }
-                            setOtpResendCooldown(60);
-                            setSuccessMsg("New code sent!");
-                            setTimeout(() => setSuccessMsg(""), 2500);
-                          }}
-                          className="flex items-center gap-1.5 text-primary hover:underline cursor-pointer font-bold"
-                        >
-                          <RotateCcw size={10} />
-                          Resend Code
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                )}
-
-                {/* Password field — shared across password-based modes */}
-                {authMode !== "forgot" && authMode !== "otp_request" && authMode !== "otp_verify" && (
-                  <div className="flex flex-col gap-1.5 animate-fade-in">
-                    <div className="flex justify-between items-center pl-1 pr-1">
-                      <label className="text-[10px] font-black text-white/40 uppercase tracking-widest">
-                        {authMode === "setup_invite" ? "Choose Password" : authMode === "reset" ? "New Password" : "Password"}
-                      </label>
-                      {authMode === "login" && (
-                        <button
-                          type="button"
-                          onClick={() => { setAuthMode("forgot"); resetFormState(); }}
-                          className="text-[10px] font-bold text-primary hover:underline cursor-pointer"
-                        >
-                          Forgot Password?
-                        </button>
-                      )}
-                    </div>
-                    <div className="relative flex items-center">
-                      <KeyRound size={13} className="absolute left-3 text-white/30" />
-                      <input
-                        type={showPassword ? "text" : "password"}
-                        required
-                        value={password}
-                        onChange={(e) => setPassword(e.target.value)}
-                        placeholder="••••••••"
-                        className="w-full bg-black/25 border border-white/10 pl-9 pr-10 py-2.5 rounded-xl text-xs outline-none focus:border-primary/50 text-white placeholder-white/20 transition-all font-semibold"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setShowPassword(!showPassword)}
-                        className="absolute right-3 text-white/30 hover:text-white/50 cursor-pointer"
-                      >
-                        {showPassword ? <EyeOff size={13} /> : <Eye size={13} />}
-                      </button>
-                    </div>
-                  </div>
-                )}
-
-                {/* OTP toggle button — only on login screen */}
-                {authMode === "login" && (
-                  <button
-                    type="button"
-                    onClick={() => { setAuthMode("otp_request"); resetFormState(); }}
-                    className="flex items-center justify-center gap-2 w-full py-2.5 bg-white/5 border border-white/10 hover:border-primary/30 hover:bg-primary/5 text-[11px] font-bold text-white/50 hover:text-primary uppercase tracking-widest rounded-xl transition-all cursor-pointer"
-                  >
-                    <Hash size={11} />
-                    Sign In With Email Code
-                  </button>
-                )}
-
                 <button
-                  type="submit"
-                  disabled={authLoading}
-                  className="w-full py-3.5 bg-primary text-primary-foreground font-black text-xs uppercase tracking-widest rounded-xl hover:bg-primary/95 transition-colors shadow-lg shadow-primary/10 flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+                  onClick={() => setShowPromoModal(false)}
+                  className="h-8 w-8 rounded-full bg-white/5 hover:bg-white/15 flex items-center justify-center cursor-pointer transition-colors border border-white/10"
+                  title="Close video (Esc)"
+                  aria-label="Close promo video"
                 >
-                  {authLoading ? (
-                    <>
-                      <Loader2 size={13} className="animate-spin" />
-                      <span>Processing...</span>
-                    </>
-                  ) : (
-                    <span>
-                      {authMode === "login" && "Access Workspace"}
-                      {authMode === "register" && "Create Workspace"}
-                      {authMode === "forgot" && "Send Reset Link"}
-                      {authMode === "reset" && "Update Password"}
-                      {authMode === "setup_invite" && "Complete Setup"}
-                      {authMode === "otp_request" && "Send Code"}
-                      {authMode === "otp_verify" && "Verify & Sign In"}
-                    </span>
-                  )}
+                  <X size={14} className="text-white/80" />
                 </button>
-              </form>
+              </div>
+              <div className="relative rounded-2xl overflow-hidden border border-white/10 bg-black shadow-2xl">
+                <video
+                  src="/promo.mp4"
+                  controls
+                  autoPlay
+                  playsInline
+                  className="w-full max-h-[75vh] object-contain"
+                />
+              </div>
             </div>
           </div>
         )}
+
+        {/* 6. Authentication Overlay Modal */}
+        {renderAuthModal("z-50")}
       </div>
     );
   }

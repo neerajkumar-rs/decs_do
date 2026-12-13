@@ -2,15 +2,12 @@
 
 import React, { useState, useRef, useEffect } from "react";
 import {
-  Maximize2,
-  Minimize2,
   Move,
   Play,
   Pause,
   RotateCcw,
   ListTodo,
   Circle,
-  CheckCircle2,
   ShieldAlert,
   Bot,
   User,
@@ -96,7 +93,7 @@ const PLAYLISTS: Playlist[] = [
     ]
   }
 ];
-import { Message, ActionItem, TodoTask, PomodoroState } from "./infinite-canvas";
+import { Message, TodoTask, PomodoroState } from "./infinite-canvas";
 
 interface CanvasTileProps {
   id: string;
@@ -140,7 +137,6 @@ interface CanvasTileProps {
 }
 
 export function CanvasTile({
-  id,
   type,
   title,
   x,
@@ -152,7 +148,6 @@ export function CanvasTile({
   onMove,
   onDragEnd,
   onAutoTagTasks,
-  onResize,
   chatMessages = [],
   todoTasks = [],
   onAddTodoTask,
@@ -186,48 +181,94 @@ export function CanvasTile({
   const [animationType, setAnimationType] = useState<"ring" | "water" | "tree">("water");
   const [alertSound, setAlertSound] = useState<AlertSoundType>("bell");
   const [notifEnabled, setNotifEnabled] = useState(true);
-  const [notifPermission, setNotifPermission] = useState<NotificationPermission | "unsupported">("default" as any);
+  const [notifPermission, setNotifPermission] = useState<NotificationPermission | "unsupported">("default");
   const [showTaskDropdown, setShowTaskDropdown] = useState(false);
   const [todoView, setTodoView] = useState<"list" | "matrix">("list");
   const [isClassifying, setIsClassifying] = useState(false);
+  const [isDraggingLocal, setIsDraggingLocal] = useState(false);
+
+  // Media Player States (declared before effects that reference their setters)
+  const [selectedPlaylistIdx, setSelectedPlaylistIdx] = useState(0);
+  const [currentTrackIdx, setCurrentTrackIdx] = useState(0);
+  const [isPlayingMedia, setIsPlayingMedia] = useState(false);
+  const [, setMediaTime] = useState(0);
+  const [mediaVolume, setMediaVolume] = useState(0.7);
+  const [isMuted, setIsMuted] = useState(false);
+  const [customInputUrl, setCustomInputUrl] = useState("");
+  const [customActiveYtId, setCustomActiveYtId] = useState<string | null>(null);
+  const [savedCustomLinks, setSavedCustomLinks] = useState<{ title: string; youtubeId: string }[]>([]);
+  const [customUrlError, setCustomUrlError] = useState(""); // Bug #4: tracks invalid URL error message
+
+  const chatScrollRef = useRef<HTMLDivElement>(null);
+  const taskDropdownRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (pomodoroState) {
+    if (type === "agent-chat" && chatScrollRef.current) {
+      chatScrollRef.current.scrollTop = chatScrollRef.current.scrollHeight;
+    }
+  }, [type, chatMessages]);
+
+  useEffect(() => {
+    if (!showTaskDropdown) return;
+    const handleOutsideClick = (e: MouseEvent) => {
+      if (taskDropdownRef.current && !taskDropdownRef.current.contains(e.target as Node)) {
+        setShowTaskDropdown(false);
+      }
+    };
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setShowTaskDropdown(false);
+    };
+    document.addEventListener("mousedown", handleOutsideClick);
+    window.addEventListener("keydown", handleEsc);
+    return () => {
+      document.removeEventListener("mousedown", handleOutsideClick);
+      window.removeEventListener("keydown", handleEsc);
+    };
+  }, [showTaskDropdown]);
+
+  useEffect(() => {
+    if (!pomodoroState) return;
+    const syncTimer = setTimeout(() => {
       setFocusMins(Math.round(pomodoroState.focusDuration / 60));
       setBreakMins(Math.round(pomodoroState.breakDuration / 60));
       setLongBreakMins(Math.round((pomodoroState.longBreakDuration ?? 15 * 60) / 60));
       setLongBreakInterval(pomodoroState.longBreakInterval ?? 4);
       setAutoStartBreaks(pomodoroState.autoStartBreaks ?? false);
       setAutoStartFocus(pomodoroState.autoStartFocus ?? false);
-    }
+    }, 0);
+    return () => clearTimeout(syncTimer);
   }, [pomodoroState]);
 
   useEffect(() => {
-    setIsMounted(true);
-    const storedAnim = localStorage.getItem("decdo-pomo-animation");
-    if (storedAnim === "ring" || storedAnim === "water" || storedAnim === "tree") {
-      setAnimationType(storedAnim as any);
-    }
+    const mountTimer = setTimeout(() => {
+      setIsMounted(true);
+      const storedAnim = localStorage.getItem("decdo-pomo-animation");
+      if (storedAnim === "ring" || storedAnim === "water" || storedAnim === "tree") {
+        setAnimationType(storedAnim);
+      }
 
-    const storedPomo = localStorage.getItem("decdo-pomo-settings");
-    if (storedPomo) {
-      try {
-        const parsed = JSON.parse(storedPomo);
-        if (parsed.alertSound) setAlertSound(parsed.alertSound);
-        if (typeof parsed.notifEnabled === "boolean") setNotifEnabled(parsed.notifEnabled);
-      } catch (e) {}
-    }
+      const storedPomo = localStorage.getItem("decdo-pomo-settings");
+      if (storedPomo) {
+        try {
+          const parsed = JSON.parse(storedPomo);
+          if (parsed.alertSound) setAlertSound(parsed.alertSound);
+          if (typeof parsed.notifEnabled === "boolean") setNotifEnabled(parsed.notifEnabled);
+        } catch {
+          // ignore malformed localStorage
+        }
+      }
 
-    if (typeof window !== "undefined" && "Notification" in window) {
-      setNotifPermission(Notification.permission);
-    } else {
-      setNotifPermission("unsupported");
-    }
+      if (typeof window !== "undefined" && "Notification" in window) {
+        setNotifPermission(Notification.permission);
+      } else {
+        setNotifPermission("unsupported");
+      }
+    }, 0);
 
     const handleAnimChange = (e: Event) => {
-      const type = (e as CustomEvent).detail;
-      if (type === "ring" || type === "water" || type === "tree") {
-        setAnimationType(type);
+      const typeDetail = (e as CustomEvent).detail;
+      if (typeDetail === "ring" || typeDetail === "water" || typeDetail === "tree") {
+        setAnimationType(typeDetail);
       }
     };
 
@@ -240,7 +281,7 @@ export function CanvasTile({
           if (typeof parsed.currentTrackIdx === "number") setCurrentTrackIdx(parsed.currentTrackIdx);
           if (typeof parsed.mediaVolume === "number") setMediaVolume(parsed.mediaVolume);
           if (typeof parsed.isMuted === "boolean") setIsMuted(parsed.isMuted);
-        } catch (e) { }
+        } catch { }
       }
     };
 
@@ -252,7 +293,7 @@ export function CanvasTile({
           if (parsed.todoView === "list" || parsed.todoView === "matrix") {
             setTodoView(parsed.todoView);
           }
-        } catch (e) { }
+        } catch { }
       }
     };
 
@@ -269,25 +310,13 @@ export function CanvasTile({
     window.addEventListener("decdo-set-todo-view", handleSetTodoView);
 
     return () => {
+      clearTimeout(mountTimer);
       window.removeEventListener("decdo-pomo-animation-change", handleAnimChange);
       window.removeEventListener("decdo-media-settings-reloaded", reloadMediaSettings);
       window.removeEventListener("decdo-todo-settings-reloaded", reloadTodoSettings);
       window.removeEventListener("decdo-set-todo-view", handleSetTodoView);
     };
   }, []);
-  const [isDraggingLocal, setIsDraggingLocal] = useState(false);
-
-  // Media Player States
-  const [selectedPlaylistIdx, setSelectedPlaylistIdx] = useState(0);
-  const [currentTrackIdx, setCurrentTrackIdx] = useState(0);
-  const [isPlayingMedia, setIsPlayingMedia] = useState(false);
-  const [mediaTime, setMediaTime] = useState(0);
-  const [mediaVolume, setMediaVolume] = useState(0.7);
-  const [isMuted, setIsMuted] = useState(false);
-  const [customInputUrl, setCustomInputUrl] = useState("");
-  const [customActiveYtId, setCustomActiveYtId] = useState<string | null>(null);
-  const [savedCustomLinks, setSavedCustomLinks] = useState<{ title: string; youtubeId: string }[]>([]);
-  const [customUrlError, setCustomUrlError] = useState(""); // Bug #4: tracks invalid URL error message
 
 
   // Sync saved custom links from localStorage on mount and whenever cloud data reloads
@@ -300,14 +329,17 @@ export function CanvasTile({
         try {
           const parsed = JSON.parse(storedLinks);
           if (Array.isArray(parsed)) setSavedCustomLinks(parsed);
-        } catch (e) { }
+        } catch { }
       }
     };
 
-    loadLinks();
+    const timer = setTimeout(loadLinks, 0);
     // Re-run when cloud profile data is freshly loaded into localStorage
     window.addEventListener("decdo-media-settings-reloaded", loadLinks);
-    return () => window.removeEventListener("decdo-media-settings-reloaded", loadLinks);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener("decdo-media-settings-reloaded", loadLinks);
+    };
   }, [type, isMounted]);
 
   const handleApplyCustomUrl = (rawUrl: string) => {
@@ -350,16 +382,19 @@ export function CanvasTile({
   // Sync Media Player settings from localStorage on mount
   useEffect(() => {
     if (type !== "media" || !isMounted) return;
-    const stored = localStorage.getItem("decdo-media-settings");
-    if (stored) {
-      try {
-        const parsed = JSON.parse(stored);
-        if (typeof parsed.selectedPlaylistIdx === "number") setSelectedPlaylistIdx(parsed.selectedPlaylistIdx);
-        if (typeof parsed.currentTrackIdx === "number") setCurrentTrackIdx(parsed.currentTrackIdx);
-        if (typeof parsed.mediaVolume === "number") setMediaVolume(parsed.mediaVolume);
-        if (typeof parsed.isMuted === "boolean") setIsMuted(parsed.isMuted);
-      } catch (e) { }
-    }
+    const timer = setTimeout(() => {
+      const stored = localStorage.getItem("decdo-media-settings");
+      if (stored) {
+        try {
+          const parsed = JSON.parse(stored);
+          if (typeof parsed.selectedPlaylistIdx === "number") setSelectedPlaylistIdx(parsed.selectedPlaylistIdx);
+          if (typeof parsed.currentTrackIdx === "number") setCurrentTrackIdx(parsed.currentTrackIdx);
+          if (typeof parsed.mediaVolume === "number") setMediaVolume(parsed.mediaVolume);
+          if (typeof parsed.isMuted === "boolean") setIsMuted(parsed.isMuted);
+        } catch { }
+      }
+    }, 0);
+    return () => clearTimeout(timer);
   }, [type, isMounted]);
 
   // Sync Media Player settings back to localStorage and notify parent
@@ -377,15 +412,18 @@ export function CanvasTile({
   // Sync TodoView from localStorage on mount
   useEffect(() => {
     if (type !== "todo" || !isMounted) return;
-    const stored = localStorage.getItem("decdo-todo-settings");
-    if (stored) {
-      try {
-        const parsed = JSON.parse(stored);
-        if (parsed.todoView === "list" || parsed.todoView === "matrix") {
-          setTodoView(parsed.todoView);
-        }
-      } catch (e) { }
-    }
+    const timer = setTimeout(() => {
+      const stored = localStorage.getItem("decdo-todo-settings");
+      if (stored) {
+        try {
+          const parsed = JSON.parse(stored);
+          if (parsed.todoView === "list" || parsed.todoView === "matrix") {
+            setTodoView(parsed.todoView);
+          }
+        } catch { }
+      }
+    }, 0);
+    return () => clearTimeout(timer);
   }, [type, isMounted]);
 
   // Sync TodoView back to localStorage and notify parent
@@ -767,7 +805,7 @@ export function CanvasTile({
                   notifEnabled,
                 };
                 localStorage.setItem("decdo-pomo-settings", JSON.stringify(updated));
-              } catch (e) {}
+              } catch { }
               window.dispatchEvent(new Event("decdo-pomo-settings-changed"));
               setShowPomoSettings(false);
             }}
@@ -973,8 +1011,9 @@ export function CanvasTile({
         </div>
 
         {/* Task Connection Dropdown (PDF task selector) */}
-        <div className="px-1 relative z-20">
+        <div ref={taskDropdownRef} className="px-1 relative z-20">
           <button
+            type="button"
             onClick={() => setShowTaskDropdown(!showTaskDropdown)}
             className="w-full flex items-center justify-between bg-foreground/5 border border-border hover:border-foreground/20 px-2.5 py-1.5 rounded-xl text-[11px] text-foreground cursor-pointer transition-colors"
           >
@@ -987,27 +1026,50 @@ export function CanvasTile({
             <ChevronDown size={11} className={`text-muted-foreground transition-transform ${showTaskDropdown ? "rotate-180" : ""}`} />
           </button>
 
-          {showTaskDropdown && (
-            <div className="absolute left-0 right-0 mt-1 bg-card border border-border rounded-xl shadow-2xl z-30 max-h-36 overflow-y-auto scrollbar-none py-1">
-
-              {todoTasks.filter(t => !t.completed).length === 0 ? (
-                <div className="text-[9px] text-muted-foreground italic text-center py-2">No pending tasks. Create one!</div>
-              ) : (
-                todoTasks.filter(t => !t.completed).map(t => (
-                  <button
-                    key={t.id}
-                    onClick={() => {
-                      onSetActivePomoTaskId?.(t.id);
-                      setShowTaskDropdown(false);
-                    }}
-                    className="w-full text-left px-2.5 py-1.5 text-[11px] text-foreground hover:bg-foreground/5 truncate cursor-pointer transition-colors"
-                  >
-                    {t.text}
-                  </button>
-                ))
-              )}
-            </div>
-          )}
+          {showTaskDropdown && (() => {
+            const pendingTasks = todoTasks.filter(t => !t.completed);
+            return (
+              <div
+                onWheel={(e) => {
+                  if (e.currentTarget.scrollHeight > e.currentTarget.clientHeight) {
+                    e.stopPropagation();
+                  }
+                }}
+                className="absolute left-1 right-1 bottom-full mb-1.5 bg-card border border-border rounded-xl shadow-2xl z-30 max-h-56 overflow-y-auto py-1"
+              >
+                {pendingTasks.length === 0 ? (
+                  <div className="text-[10px] text-muted-foreground italic text-center py-2.5 px-2">
+                    No pending tasks. Create one!
+                  </div>
+                ) : (
+                  pendingTasks.map(t => {
+                    const isSelected = t.id === activePomoTaskId;
+                    return (
+                      <button
+                        type="button"
+                        key={t.id}
+                        onClick={() => {
+                          onSetActivePomoTaskId?.(t.id);
+                          setShowTaskDropdown(false);
+                        }}
+                        className={`w-full flex items-center justify-between gap-2 text-left px-2.5 py-1.5 text-[11px] cursor-pointer transition-colors ${
+                          isSelected
+                            ? "bg-primary/15 text-primary font-semibold"
+                            : "text-foreground hover:bg-foreground/5"
+                        }`}
+                      >
+                        <span className="truncate flex items-center gap-1.5">
+                          {t.pinned && <Star size={10} className="text-amber-400 fill-amber-400 flex-shrink-0" />}
+                          <span className="truncate">{t.text}</span>
+                        </span>
+                        {isSelected && <Check size={11} className="text-primary flex-shrink-0" />}
+                      </button>
+                    );
+                  })
+                )}
+              </div>
+            );
+          })()}
         </div>
 
         {/* Controls Start/Stop (PDF: start, stop buttons) */}
@@ -1366,13 +1428,6 @@ export function CanvasTile({
 
   // 3. AI Agent Chat Widget Renderer (WhatsApp-like layout)
   const renderAgentChatContent = () => {
-    const messagesEndRef = useRef<HTMLDivElement>(null);
-
-    // Auto-scroll to bottom of chat
-    useEffect(() => {
-      messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
-    }, [chatMessages]);
-
     if (currentSize === "small") {
       return (
         <div className="flex flex-col items-center justify-center h-full gap-1.5 text-foreground">
@@ -1386,7 +1441,7 @@ export function CanvasTile({
       <div className="flex flex-col h-full text-foreground min-h-0">
         {/* Chat history log takes full space */}
         <div className="flex-1 flex flex-col min-h-0 bg-foreground/5 border border-border rounded-xl p-3">
-          <div className="flex-1 overflow-y-auto scrollbar-none space-y-3.5 pr-1 py-1">
+          <div ref={chatScrollRef} className="flex-1 overflow-y-auto scrollbar-none space-y-3.5 pr-1 py-1">
             {chatMessages.map((msg) => (
               <div key={msg.id} className={`flex items-start gap-2.5 ${msg.sender === "user" ? "justify-end" : "justify-start"}`}>
                 {msg.sender === "ai" && (
@@ -1430,7 +1485,6 @@ export function CanvasTile({
                 )}
               </div>
             ))}
-            <div ref={messagesEndRef} />
           </div>
         </div>
       </div>
